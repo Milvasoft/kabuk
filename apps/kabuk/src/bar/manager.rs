@@ -591,6 +591,28 @@ fn dock_px((w, h): (f32, f32), scale: Scale) -> (i32, i32) {
     ((w * scale.0).ceil() as i32 + room, (h * scale.0).ceil() as i32 + room)
 }
 
+/// The glass behind window `hwnd` (made when there is none), with `tint` over it; `last`
+/// is the colour it had. `None` where Windows has no such glass.
+fn glass_of<'a>(slot: &'a mut Option<Glass>, hwnd: Hwnd, last: &mut [u8; 4], tint: [u8; 4]) -> Option<&'a Glass> {
+    if slot.is_none() {
+        match Glass::new(hwnd) {
+            Ok(glass) => {
+                *slot = Some(glass);
+                *last = [0; 4];
+            }
+            Err(e) => tracing::warn!(error = %e, "no glass behind the shapes"),
+        }
+    }
+    let glass = slot.as_ref()?;
+    if tint != *last {
+        *last = tint;
+        if let Err(e) = glass.set_tint(tint) {
+            tracing::warn!(error = %e, "the glass's colour not set");
+        }
+    }
+    Some(glass)
+}
+
 struct Bar {
     /// The shapes its window is cut to (Damla's capsules; empty: the whole window).
     cut: Vec<(PxRect, i32)>,
@@ -677,6 +699,11 @@ struct Dock {
     rest: PxRect,
     /// The part of the window taking the mouse at rest; `None`: all of it, as it grows.
     cut: Option<(PxRect, i32)>,
+    /// With a blurred background, the frosted glass behind its panel alone, the shapes and
+    /// the colour it last had.
+    glass: Option<Glass>,
+    frosted: Vec<(PxRect, i32)>,
+    tint: [u8; 4],
     /// With `bar.autohide` the dock hides too (D70): how much of it is on screen.
     peek: Option<Peek>,
     /// Where the mouse is along the dock, in DIPs from its middle (the last place while
@@ -2839,6 +2866,9 @@ impl Shared {
             strip,
             rect,
             rest,
+            glass: None,
+            frosted: Vec::new(),
+            tint: [0; 4],
             cut: None,
             drawn: None,
             apps: Vec::new(),
@@ -4003,6 +4033,10 @@ impl Shared {
         let style = match &self.dock {
             Some(d) => self.dock_style(d.edge, d.scale, px_rect(d.monitor.rect)),
             None => return Ok(false),
+        // A blur covers the panel alone (found by the user with a picture: the acrylic of
+        // the bars frosted the dock's whole window, the room its tiles grow into, as a
+        // square behind it; DECISIONS D99).
+        let tint = (self.config().bar.background == BarBackground::Blur).then(|| self.blur_tint());
         };
         let Some(d) = self.dock.as_mut() else { return Ok(false) };
         // Aside for a full-screen program: not drawn (D85).
@@ -4070,6 +4104,22 @@ impl Shared {
             d.scale,
             (origin.x, origin.y),
             None,
+        match tint {
+            Some(tint) => {
+                let shapes = geometry::glass_shapes(&layout, origin, d.scale);
+                let glass = glass_of(&mut d.glass, d.window.hwnd(), &mut d.tint, tint);
+                if let (Some(glass), true) = (glass, shapes != d.frosted) {
+                    match glass.set_shapes(&shapes) {
+                        Ok(()) => d.frosted = shapes,
+                        Err(e) => tracing::warn!(error = %e, "the dock's glass not set"),
+                    }
+                }
+            }
+            None => {
+                d.glass = None;
+                d.frosted.clear();
+            }
+        }
         )?;
         if let Some(r) = moved {
             d.window.set_rect(r);
@@ -4149,9 +4199,10 @@ impl Shared {
             }
         }
         let changed = shapes != bar.cut;
-        if changed {
-            if let Some(glass) = &bar.glass {
-                frost(glass.set_shapes(&shapes));
+        let glass = glass_of(&mut bar.glass, bar.window.hwnd(), &mut bar.tint, tint);
+        if let (Some(glass), true) = (glass, changed) {
+            if let Err(e) = glass.set_shapes(&shapes) {
+                tracing::warn!(error = %e, "the capsules' glass not set");
             }
         }
         if growing {

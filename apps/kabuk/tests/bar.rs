@@ -4058,6 +4058,40 @@ background = \"{background}\"
     assert!(change < 1.0, "the desktop around the capsules changed by {change}");
 }
 
+/// Found by the user with a picture: with a blurred background Rıhtım's dock stood on a
+/// square, the room its tiles grow into. That room shows the desktop untouched.
+#[test]
+fn the_docks_blur_stays_behind_its_panel() {
+    let seen_with = |background: &str| {
+        let before = work_areas();
+        let sandbox = Sandbox::new();
+        std::fs::write(
+            sandbox.config_file(),
+            format!("schema = 1\n[appearance]\nlook = \"rihtim\"\n[bar]\nbackground = \"{background}\"\n"),
+        )
+        .unwrap();
+        let _shell = sandbox.shell_with_bar(&[]);
+        assert!(wait_until(STARTUP_TIMEOUT, || sandbox.log_lines("dock drawn") >= 1).is_some());
+        std::thread::sleep(Duration::from_millis(800));
+        let pid = sandbox.state().kabuk_pid.unwrap();
+        let dock = primary_window_of("Kabuk.Dock", pid);
+        let r = kabuk_win::dpi::physical(|| dock.window_rect().unwrap());
+        // The dock is at the bottom: the window's first rows are the room above it.
+        let rows = kabuk_win::msgloop::PxRect {
+            x: r.left,
+            y: r.top,
+            w: r.right - r.left,
+            h: 3,
+        };
+        let seen = kabuk_win::dpi::physical(|| kabuk_win::screen::capture(rows)).expect("screen");
+        assert_eq!(sandbox.restore().0, 0);
+        assert!(wait_until(SETTLE, || restored(&before)).is_some());
+        seen
+    };
+    let change = kabuk_win::screen::difference(&seen_with("off"), &seen_with("blur"));
+    assert!(change < 1.0, "the desktop above the dock changed by {change}");
+}
+
 /// Leaving Damla while Kabuk runs gives the bar its whole window back (DECISIONS D99).
 #[test]
 fn a_look_without_glass_takes_the_bar_back_whole() {

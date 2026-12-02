@@ -585,6 +585,31 @@ mod tests {
         );
     }
 
+    /// Found by the user with a picture: with a blurred background a square stood behind
+    /// the dock. Only its panel is frosted, its corners round, not the room its tiles grow
+    /// into, at rest and grown, on every edge.
+    #[test]
+    fn the_glass_is_the_panels_alone() {
+        use kabuk_ui::geom::Scale;
+        let c = centers(&STYLE, 6);
+        for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
+            let room = grown_room(edge, &STYLE, 6);
+            for amount in [0.0, 1.0] {
+                let k = magnifications(&c, c[2], &STYLE, amount);
+                let node = view_grown(edge, &STYLE, &apps(), &k, Some(room));
+                let l = layout(&node, Point::default(), &NoText);
+                let shapes = crate::bar::geometry::glass_shapes(&l, Point::default(), Scale(1.0));
+                let [(r, radius)] = shapes[..] else {
+                    panic!("{edge:?}: {shapes:?}");
+                };
+                assert_eq!(radius, STYLE.radius as i32, "{edge:?}");
+                let (deep, window) = if vertical(edge) { (r.w, room.0) } else { (r.h, room.1) };
+                assert_eq!(deep, STYLE.thickness().round() as i32, "{edge:?} {amount}");
+                assert!((deep as f32) < window, "{edge:?}: not the window's whole room");
+            }
+        }
+    }
+
     #[test]
     fn the_box_at_rest_is_what_the_view_takes() {
         for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
