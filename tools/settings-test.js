@@ -409,6 +409,16 @@ async function main() {
   await page.click(`[data-set="appearance.cursor_style"][data-val='"cartoon"']`); await settled();
   check(/cursor_style = "cartoon"/.test(toml()), "cursors: the cartoon set picked");
   await page.click(`[data-set="appearance.cursor_style"][data-val='"block"']`); await settled();
+  // Asked for by the user: any accent colour, not only the swatches.
+  check((await page.locator("#accent-color").inputValue()) === "#fbc419", "accent: the picker starts at the colour in use");
+  await page.$eval("#accent-color", (el) => { el.value = "#12ab9c"; el.dispatchEvent(new Event("change", { bubbles: true })); });
+  await settled();
+  check(/accent = "#12ab9c"/.test(toml()), "accent: any colour picked");
+  check((await page.locator(".sw-label").first().innerText()) === "#12ab9c", "accent: a picked colour shown by its value");
+  check((await page.locator(`[data-set="appearance.accent"].on`).count()) === 0 && (await page.locator("#accent-color.on").count()) === 1, "accent: the picker marked, no swatch");
+  await page.click(`[data-set="appearance.accent"][data-val='"theme"']`); await settled();
+  check(/^#[0-9a-f]{6}$/.test(await page.locator("#accent-color").inputValue()) && (await page.locator("#accent-color.on").count()) === 0, "accent: the theme's own again");
+  await page.click(`[data-set="appearance.accent"][data-val='"#fbc419"']`); await settled();
   await page.click(`[data-set="appearance.cursor_color"][data-val='"accent"']`); await settled();
   await page.click(`[data-set="appearance.cursor_size"][data-val='"huge"']`); await settled();
   check(/cursor_style = "block"/.test(toml()) && /cursor_color = "accent"/.test(toml()) && /cursor_size = "huge"/.test(toml()), "cursors: style, colour and size saved");

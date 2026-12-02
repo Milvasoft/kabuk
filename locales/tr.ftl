@@ -460,6 +460,7 @@ keys-emergency = Acil çıkış (her zaman çalışır)
 set-key-app-grid = Tüm uygulamaları göster
 set-bar-color = Bar rengi
 set-bar-color-h = Arka plan düz ya da bulanıkken barı boyar
+set-accent-custom = İstediğin renk
 set-quiet = Kabuk'un bildirimlerini beklet
 set-quiet-h = Rahatsız etme: kapatınca tek bir özet olarak gelirler; Kabuk'un yeniden başlaması yine gösterilir
 set-bar-color-own = Temanın kendi rengi

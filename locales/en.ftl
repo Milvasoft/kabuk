@@ -464,6 +464,7 @@ keys-emergency = Emergency exit (always works)
 set-key-app-grid = Show all apps
 set-bar-color = Bar colour
 set-bar-color-h = Fills the bar when its background is solid or blurred
+set-accent-custom = Any colour
 set-quiet = Hold Kabuk's notices back
 set-quiet-h = Do not disturb: they come as one summary when it is turned off; that Kabuk had to start again still shows
 set-bar-color-own = The theme's own

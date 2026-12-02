@@ -186,15 +186,19 @@
     const accent = cfg().appearance.accent;
     const own = accent === "theme";
     const accentNow = own ? A.lookDefaults[c] : accent;
+    // Any colour, not only the swatches (asked for by the user).
+    const picked = !own && !A.accentList.includes(accent);
     const cards = A.looks.filter((d) => LOOK_NAMES[d]).map((d) => {
       const on = d === c;
       return `<button class="theme-card${on ? " on" : ""}" type="button" data-set="appearance.look" data-val='"${LOOK_NAMES[d]}"' aria-pressed="${on}"><span class="tp">${A.miniLook[d].replaceAll("VAR", on ? accentNow : A.lookDefaults[d])}</span><span class="tn">${t("looks-" + d)}<span>${on ? t("inUse") : t("apply")}</span></span></button>`;
     }).join("");
-    const swatches = `<button class="swatch def${own ? " on" : ""}" type="button" data-set="appearance.accent" data-val='"theme"' aria-label="${t("themeAccent")}" title="${t("themeAccent")}"></button>` + A.accentList.map((x) => `<button class="swatch${accent === x ? " on" : ""}" type="button" data-set="appearance.accent" data-val='"${x}"' style="background:${x}" aria-label="${t("accents-" + x.slice(1))}" title="${t("accents-" + x.slice(1))}"></button>`).join("");
+    const swatches = `<button class="swatch def${own ? " on" : ""}" type="button" data-set="appearance.accent" data-val='"theme"' aria-label="${t("themeAccent")}" title="${t("themeAccent")}"></button>` + A.accentList.map((x) => `<button class="swatch${accent === x ? " on" : ""}" type="button" data-set="appearance.accent" data-val='"${x}"' style="background:${x}" aria-label="${t("accents-" + x.slice(1))}" title="${t("accents-" + x.slice(1))}"></button>`).join("")
+      + `<input type="color" class="swatch-pick${picked ? " on" : ""}" id="accent-color" value="${HEX.test(accentNow) ? accentNow.toLowerCase() : "#000000"}" aria-label="${t("setAccentCustom")}" title="${t("setAccentCustom")}">`;
+    const accentLabel = own ? t("themeAccent") : picked ? escapeHtml(accent.toLowerCase()) : t("accents-" + accent.slice(1));
     const adapted = S.accent_adapted ? `<span class="sw-adapt">${tv("accentAdapted", S.accent_adapted)}</span>` : "";
     return head(t("navLook"), t("lookDesc")) + `
       <div class="set-grp"><span class="gl">${t("theme")}</span><div class="themes">${cards}</div></div>
-      <div class="set-grp"><span class="gl">${t("accent")}</span><div class="swatches">${swatches}<span class="sw-label">${own ? t("themeAccent") : t("accents-" + accent.slice(1))}</span></div>${adapted}</div>
+      <div class="set-grp"><span class="gl">${t("accent")}</span><div class="swatches">${swatches}<span class="sw-label">${accentLabel}</span></div>${adapted}</div>
       <div class="set-grp">${rowFor("appearance.mode", t("modeLbl"), modeHint(), segFor("appearance.mode", t("modeLbl"), [["dark", t("dark")], ["light", t("light")], ["system", t("modeSystem")], ["time", t("modeSun")]]))}
       ${rowFor("appearance.text_size", t("textSize"), "", segFor("appearance.text_size", t("textSize"), [["small", t("small")], ["normal", t("normal")], ["large", t("large")]]))}
       ${rowFor("appearance.animations", t("setAnimations"), t("setAnimationsH"), segFor("appearance.animations", t("setAnimations"), [["full", t("setAnimationsFull")], ["reduced", t("setAnimationsReduced")], ["off", t("setAnimationsOff")]]))}
@@ -1157,6 +1161,7 @@
     if (el.dataset.range) set(el.dataset.range, Number(el.value));
     if (el.id === "dim-value" || el.id === "dim-unit") { const sec = readDim(); if (sec != null) set("oled.dim_after_secs", sec); }
     if (el.id === "bar-color") set("bar.color", el.value.toUpperCase());
+    if (el.id === "accent-color") set("appearance.accent", el.value.toLowerCase());
     if (el.dataset.select) set(el.dataset.select, el.value);
     if (el.dataset.saverCorner !== undefined) {
       // One corner starts the screen saver: the one chosen takes it from any other.
