@@ -901,3 +901,26 @@ fn the_dock_hides_with_the_bar_unless_it_is_told_otherwise() {
     assert!(hides(false, Some(true)));
     assert!(!hides(true, Some(false)));
 }
+
+/// DECISIONS D108, asked for by the user: whether the dock pushes the windows or lies over
+/// them is chosen. Unset, as before: a dock that stays pushes, Rıhtım's hiding one does not
+/// (D90), no bar lies over. Only Damla's bar is a dock.
+#[test]
+fn the_dock_pushes_the_windows_or_lies_over_them() {
+    let bar = |dock_autohide, over| Bar {
+        dock_autohide,
+        dock_over_windows: over,
+        ..Bar::default()
+    };
+    assert!(!bar(None, None).dock_over());
+    assert!(bar(Some(true), None).dock_over());
+    assert!(bar(None, Some(true)).dock_over());
+    assert!(!bar(Some(true), Some(false)).dock_over());
+    for look in Look::ALL {
+        assert!(!bar(None, None).bar_over(look), "{look:?}");
+        assert!(!bar(None, Some(false)).bar_over(look), "{look:?}");
+        assert_eq!(bar(None, Some(true)).bar_over(look), look == Look::Damla, "{look:?}");
+    }
+    let c = parse("schema = 1\n[bar]\ndock_over_windows = true\n").unwrap();
+    assert!(c.config.bar.dock_over() && c.warnings.is_empty());
+}

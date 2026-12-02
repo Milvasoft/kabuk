@@ -262,10 +262,14 @@ fn timed<R>(step: &str, f: impl FnOnce() -> R) -> R {
     r
 }
 
-/// Whether auto-hiding `who` pushes the windows while shown (D73): the bars do; Rıhtım's
-/// dock comes over them as macOS's dock does (asked for by the user with a video; D90).
-fn pushes(who: Peeker) -> bool {
-    !matches!(who, Peeker::Dock)
+/// Whether `who` pushes the windows: the bars do (an auto-hiding one while shown, D73),
+/// Rıhtım's dock while it stays; hiding, it comes over them as macOS's dock does (D90).
+/// The user can choose either for a dock, Damla's bar too (D108).
+fn pushes(who: Peeker, config: &config::Config) -> bool {
+    match who {
+        Peeker::Dock => !config.bar.dock_over(),
+        Peeker::Bar(_) => !config.bar.bar_over(config.appearance.look),
+    }
 }
 
 /// `window` told of drags over it (D86); a window that cannot be (no OLE) works as before.
@@ -2692,6 +2696,7 @@ impl Shared {
         self.apply_gestures();
         // A figure's module turned on or off.
         self.schedule_figures();
+            || after.bar.dock_over_windows != before.bar.dock_over_windows
     }
 
     /// Recreates every bar (and Rıhtım's dock) from the current monitors and configuration.
@@ -2786,7 +2791,7 @@ impl Shared {
         let window = Window::shell_surface(DOCK_CLASS, "Kabuk", appbar::strip(edge, mon, thickness), proc)?;
         // Auto-hiding (D70), it reserves nothing and waits off its edge as the bar does.
         let autohide = self.config().bar.dock_hides();
-        let (appbar, strip) = if autohide {
+        let (appbar, strip) = if autohide || !pushes(Peeker::Dock, self.config()) {
             self.record_work_area(&monitor);
             (None, appbar::strip(edge, mon, thickness))
         } else if self.record_work_area(&monitor) {
@@ -4191,8 +4196,8 @@ impl Shared {
         };
         let window = Window::shell_surface(BAR_CLASS, "Kabuk", first, proc)?;
 
-        let (appbar, rect) = if autohide {
-            // It reserves its strip while shown (D73): the work area is recorded first.
+        let (appbar, rect) = if autohide || self.config().bar.bar_over(self.config().appearance.look) {
+            // Hiding, it reserves its strip while shown (D73): the work area is recorded first.
             self.record_work_area(&monitor);
             (None, appbar::strip(edge, mon, thickness))
         } else if self.record_work_area(&monitor) {
@@ -4296,7 +4301,7 @@ impl Shared {
     /// they slid "takıla takıla"). Without a window manager, or without full motion, it
     /// is at once.
     fn announce(&mut self, who: Peeker, on: bool) {
-        if !pushes(who) {
+        if !pushes(who, self.config()) {
             return;
         }
         let Some(link) = self.wm.clone() else {
@@ -4345,7 +4350,7 @@ impl Shared {
             .map(Peeker::Bar)
             .chain(std::iter::once(Peeker::Dock));
         let due: Vec<(Peeker, bool)> = peekers
-            .filter(|who| pushes(*who))
+            .filter(|who| pushes(*who, self.config()))
             .filter_map(|who| self.peek_of(who).map(|p| (who, p.to > 0.0)))
             .collect();
         for (who, on) in due {

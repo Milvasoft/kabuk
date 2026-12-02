@@ -392,6 +392,19 @@ async function main() {
   await go("bar");
   await page.click(`[data-set="bar.dock_autohide"]`); await settled();
   check(/dock_autohide = (true|false)/.test(toml()), "dock auto-hide on its own");
+  // DECISIONS D108: the dock pushes the windows or lies over them.
+  const dockOver = page.locator(`[data-set="bar.dock_over_windows"]`);
+  const was = (await dockOver.getAttribute("aria-checked")) === "true";
+  await dockOver.click(); await settled();
+  check(new RegExp(`dock_over_windows = ${!was}`).test(toml()) && (await dockOver.getAttribute("aria-checked")) === String(!was), "dock over the windows: the switch");
+  await go("look");
+  await page.click(`[data-set="appearance.look"][data-val='"damla"']`); await settled();
+  await go("bar");
+  check((await dockOver.count()) === 1, "dock over the windows: Damla's too");
+  await go("look");
+  await page.click(`[data-set="appearance.look"][data-val='"ada"']`); await settled();
+  await go("bar");
+  check((await dockOver.count()) === 0, "dock over the windows: not where there is no dock");
   await go("look");
   await page.click(`[data-set="appearance.look"][data-val='"cizgi"']`); await settled();
   await page.click(`[data-set="appearance.accent"][data-val='"#fbc419"']`); await settled();
