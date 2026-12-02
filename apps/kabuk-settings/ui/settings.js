@@ -46,7 +46,7 @@
   const icon = (id, cls = "i") => `<svg class="${cls}" aria-hidden="true"><use href="#i-${id}"></use></svg>`;
 
   // The design's looks Kabuk has (not Piksel, which the user did not want).
-  const LOOK_NAMES = { a: "ada", b: "cizgi", c: "devre", d: "ray", e: "konsol", f: "rihtim", g: "etkinlik", h: "pano", i: "izgara", j: "defter", l: "damla" };
+  const LOOK_NAMES = { a: "ada", b: "cizgi", c: "devre", d: "ray", e: "konsol", f: "rihtim", g: "etkinlik", h: "pano", i: "izgara", j: "defter", l: "damla", m: "cam" };
   const DIM_MIN = 10, DIM_MAX = 3600, DIM_PRESETS = [30, 60, 120];
   const SAVER_WAITS = [3, 5, 10, 15];
   const RANGES = { height: [24, 72], tray: [0, 12], gap: [0, 32], bright: [10, 100, 5], dropdown: [20, 90, 5], workspaces: [1, 9], drift: [1, 120], minWidth: [1, 16384] };
@@ -1161,8 +1161,8 @@
     const el = e.target;
     if (el.dataset.range) set(el.dataset.range, Number(el.value));
     if (el.id === "dim-value" || el.id === "dim-unit") { const sec = readDim(); if (sec != null) set("oled.dim_after_secs", sec); }
-    if (el.id === "bar-color") set("bar.color", el.value.toUpperCase());
     if (el.id === "accent-color") set("appearance.accent", el.value.toLowerCase());
+    if (el.id === "bar-color") set("bar.color", el.value.toUpperCase());
     if (el.dataset.select) set(el.dataset.select, el.value);
     if (el.dataset.saverCorner !== undefined) {
       // One corner starts the screen saver: the one chosen takes it from any other.

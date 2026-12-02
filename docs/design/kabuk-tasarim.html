@@ -1092,6 +1092,35 @@ p { margin: 0; max-width: 66ch; }
 .screen[data-dir="l"] .osd { background: var(--surf); border: 1px solid var(--surf-line); border-radius: 999px; }
 .screen[data-dir="l"] .osd .track i { background: var(--accent-fill); }
 
+/* ---------------- M · Cam: one pane of frosted glass ---------------- */
+.screen[data-dir="m"] {
+  --fg-s: #f5f6fb; --dim: #bcc1d0; --faint: #4d5160; --line-s: #30333f; --accent-s: #b9a2ff;
+  --edge: 12px; --bar-h: 42px; --rail: 58px; --pad: 10px; --gap: 10px; --radius: 14px; --win-bg: #0b0c11; --win-line: #2a2d38;
+  --glass: rgba(58,62,80,.42); --glass-line: rgba(255,255,255,.1); --surf: rgba(30,32,42,.95); --surf-alt: rgba(22,24,32,.95); --surf-sel: rgba(255,255,255,.16); --surf-line: #444857;
+  --ui: "Inter", "Segoe UI", sans-serif; --num: "Inter", "Segoe UI", sans-serif;
+}
+.screen[data-dir="m"] .bar { background: var(--glass); backdrop-filter: blur(28px) saturate(1.5); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--glass-line); font-size: 13px; }
+.screen[data-dir="m"]:is([data-pos="top"], [data-pos="bottom"]) .bar { padding: 0 8px; }
+.screen[data-dir="m"]:is([data-pos="left"], [data-pos="right"]) .bar { padding: 8px 0; }
+.screen[data-dir="m"][data-pos] :is(.bar-l, .bar-c, .bar-r) { gap: 4px; }
+.screen[data-dir="m"] .layout-ind { display: none; }
+.screen[data-dir="m"] .ws-list { gap: 4px; }
+.screen[data-dir="m"] .ws { width: 26px; height: 26px; border-radius: 8px; font-size: 12.5px; font-weight: 500; }
+.screen[data-dir="m"] .ws.on { background: var(--surf-sel); font-weight: 600; }
+.screen[data-dir="m"] .ws.busy:not(.on)::after { content: ""; position: absolute; bottom: 3px; width: 8px; height: 2px; border-radius: 1px; background: var(--dim); }
+.screen[data-dir="m"] .win.active { border-color: var(--accent-s); }
+.screen[data-dir="m"] .launcher { left: 50%; top: 220px; transform: translateX(-50%); width: 700px; background: var(--surf); backdrop-filter: blur(30px); border: 1px solid var(--surf-line); border-radius: 20px; padding: 10px; box-shadow: 0 30px 80px var(--shadow); }
+.screen[data-dir="m"] .l-in { padding: 10px 12px 14px; border-bottom: 1px solid var(--line-s); color: var(--dim); }
+.screen[data-dir="m"] .l-list { padding-top: 8px; gap: 2px; }
+.screen[data-dir="m"] .l-row { border-radius: 12px; }
+.screen[data-dir="m"] .l-row.sel { background: var(--surf-sel); }
+.screen[data-dir="m"] .l-row.sel .kind { color: var(--accent-s); }
+.screen[data-dir="m"] .l-foot { display: none; }
+.screen[data-dir="m"] .toast { background: var(--surf); backdrop-filter: blur(20px); border: 1px solid var(--surf-line); border-radius: 16px; box-shadow: 0 16px 40px var(--shadow); }
+.screen[data-dir="m"] .toast .ti { border-radius: 10px; background: var(--accent-fill); color: var(--on-accent); }
+.screen[data-dir="m"] .osd { background: var(--surf); border: 1px solid var(--surf-line); border-radius: 999px; }
+.screen[data-dir="m"] .osd .track i { background: var(--accent-fill); }
+
 /* ===================================================================
    LIGHT MODE — same looks, light surfaces. Accent defaults are darker so they stay readable on white.
    =================================================================== */
@@ -1115,6 +1144,7 @@ p { margin: 0; max-width: 66ch; }
 .screen[data-mode="light"][data-dir="i"] { --desk: #f4f2ee; --fg-s: #111110; --dim: #5e5b55; --faint: #c9c5bd; --line-s: #d3cfc6; --win-bg: #fbfaf8; --win-line: #c9c5bd; --surf: #f4f2ee; --surf-alt: #ebe8e2; --surf-sel: #e2ded6; --surf-line: #8f8a80; --accent-s: #d4231b; --accent2: #d4231b; }
 .screen[data-mode="light"][data-dir="j"] { --desk: #f5f0e6; --fg-s: #1f1b14; --dim: #6b6253; --faint: #d6cdbb; --line-s: #cfc5b2; --win-bg: #fbf8f1; --win-line: #ddd4c2; --surf: #fbf8f1; --surf-alt: #f2ece0; --surf-sel: #ece4d3; --surf-line: #c9bfab; --accent-s: #2f6b3a; }
 .screen[data-mode="light"][data-dir="l"] { --desk: #e7eaee; --fg-s: #14161a; --dim: #4f555e; --faint: #c3c8cf; --line-s: #d3d7dd; --win-bg: #ffffff; --win-line: #d5d9df; --glass: rgba(255,255,255,.58); --glass-line: rgba(255,255,255,.72); --surf: rgba(255,255,255,.96); --surf-alt: rgba(244,245,247,.96); --surf-sel: rgba(0,0,0,.08); --surf-line: #cdd1d8; --accent-s: #15803d; }
+.screen[data-mode="light"][data-dir="m"] { --desk: #e6e8f1; --fg-s: #14151c; --dim: #4b4f60; --faint: #c2c6d2; --line-s: #d2d5e0; --win-bg: #ffffff; --win-line: #d4d7e2; --glass: rgba(255,255,255,.55); --glass-line: rgba(255,255,255,.4); --surf: rgba(255,255,255,.96); --surf-alt: rgba(243,244,250,.96); --surf-sel: rgba(20,21,40,.1); --surf-line: #cbcedb; --accent-s: #6741d9; }
 .screen[data-mode="light"][data-dir="k"] { --desk: #d4d0c8; --fg-s: #000000; --dim: #4a4a4a; --faint: #a0a0a0; --line-s: #808080; --win-bg: #ffffff; --win-line: #000; --surf: #d4d0c8; --surf-alt: #c8c4bc; --surf-sel: #b8b4ac; --surf-line: #000; --accent-s: #1f3fbf; --hi: #ffffff; --lo: #404040; --hi2: #e8e6e1; --sunken: inset 1px 1px 0 #808080, inset -1px -1px 0 #ffffff, inset 2px 2px 0 #404040; }
 /* GNOME keeps its black top bar in light mode too */
 .screen[data-mode="light"][data-dir="g"] .bar { --fg-s: #f6f5f4; --dim: #a8a6a3; color: var(--fg-s); }
@@ -1252,6 +1282,7 @@ p { margin: 0; max-width: 66ch; }
       <button class="dir-btn" type="button" id="dir-j" data-dir="j" aria-pressed="false"><span class="dn"><span class="sw" style="background:#a8d5a2"></span>Defter</span></button>
       <button class="dir-btn" type="button" id="dir-k" data-dir="k" aria-pressed="false"><span class="dn"><span class="sw" style="background:#7b8cff; border-radius:0; box-shadow:inset 1px 1px 0 #fff6, inset -1px -1px 0 #0008"></span>Piksel</span></button>
       <button class="dir-btn" type="button" id="dir-l" data-dir="l" aria-pressed="false"><span class="dn"><span class="sw" style="background:#34d158"></span>Damla</span></button>
+      <button class="dir-btn" type="button" id="dir-m" data-dir="m" aria-pressed="false"><span class="dn"><span class="sw" style="background:#b9a2ff"></span>Cam</span></button>
     </div>
     <p class="dir-desc" id="dir-desc" aria-live="polite"></p>
     </div>
@@ -1406,7 +1437,7 @@ p { margin: 0; max-width: 66ch; }
       days: ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"],
       months: ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"],
       am: "ÖÖ", pm: "ÖS",
-      looks: { a: "Ada", b: "Çizgi", c: "Devre", d: "Ray", e: "Konsol", f: "Rıhtım", g: "Etkinlik", h: "Pano", i: "Izgara", j: "Defter", k: "Piksel", l: "Damla" },
+      looks: { a: "Ada", b: "Çizgi", c: "Devre", d: "Ray", e: "Konsol", f: "Rıhtım", g: "Etkinlik", h: "Pano", i: "Izgara", j: "Defter", k: "Piksel", l: "Damla", m: "Cam" },
       activities: "Etkinlikler", tasksLbl: "Açık pencereler",
       accents: { "#8fd3ff": "Buz mavisi", "#fbc419": "Milva sarısı", "#7fe0b5": "Nane", "#ff8f6b": "Mercan", "#b9a7ff": "Leylak", "#ff7eb6": "Pembe", "#ecebe7": "Kırık beyaz" },
       positions: { top: "Üst", bottom: "Alt", left: "Sol", right: "Sağ" },
@@ -1517,7 +1548,7 @@ p { margin: 0; max-width: 66ch; }
       days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
       months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
       am: "AM", pm: "PM",
-      looks: { a: "Island", b: "Line", c: "Circuit", d: "Rail", e: "Console", f: "Dock", g: "Activities", h: "Panel", i: "Grid", j: "Notebook", k: "Pixel", l: "Drop" },
+      looks: { a: "Island", b: "Line", c: "Circuit", d: "Rail", e: "Console", f: "Dock", g: "Activities", h: "Panel", i: "Grid", j: "Notebook", k: "Pixel", l: "Drop", m: "Glass" },
       activities: "Activities", tasksLbl: "Open windows",
       accents: { "#8fd3ff": "Ice blue", "#fbc419": "Milva yellow", "#7fe0b5": "Mint", "#ff8f6b": "Coral", "#b9a7ff": "Lilac", "#ff7eb6": "Pink", "#ecebe7": "Off-white" },
       positions: { top: "Top", bottom: "Bottom", left: "Left", right: "Right" },
@@ -1638,10 +1669,10 @@ p { margin: 0; max-width: 66ch; }
   /* =====================================================================
      State
      ===================================================================== */
-  const looks = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"];
-  const lookDefaults = { a: "#8fd3ff", b: "#ecebe7", c: "#fbc419", d: "#ff8f6b", e: "#ff7eb6", f: "#0a84ff", g: "#3584e4", h: "#4fd1c5", i: "#ff4b3e", j: "#a8d5a2", k: "#7b8cff", l: "#34d158" };
-  const lookGaps = { a: 14, b: 1, c: 12, d: 12, e: 12, f: 10, g: 10, h: 8, i: 1, j: 18, k: 6, l: 10 };
-  const lookPos = { a: "top", b: "top", c: "top", d: "left", e: "bottom", f: "top", g: "top", h: "bottom", i: "top", j: "top", k: "top", l: "bottom" };
+  const looks = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"];
+  const lookDefaults = { a: "#8fd3ff", b: "#ecebe7", c: "#fbc419", d: "#ff8f6b", e: "#ff7eb6", f: "#0a84ff", g: "#3584e4", h: "#4fd1c5", i: "#ff4b3e", j: "#a8d5a2", k: "#7b8cff", l: "#34d158", m: "#b9a2ff" };
+  const lookGaps = { a: 14, b: 1, c: 12, d: 12, e: 12, f: 10, g: 10, h: 8, i: 1, j: 18, k: 6, l: 10, m: 10 };
+  const lookPos = { a: "top", b: "top", c: "top", d: "left", e: "bottom", f: "top", g: "top", h: "bottom", i: "top", j: "top", k: "top", l: "bottom", m: "top" };
   // Design-page copy (always Turkish): what each look is.
   const lookDesc = {
     a: "Yüzen kapsüller. Bar ekrana yapışmaz, her modül grubu ayrı bir ada. Pencereler yumuşak köşeli, aralarında nefes payı var.",
@@ -1655,6 +1686,7 @@ p { margin: 0; max-width: 66ch; }
     j: "Editoryal: bir dergi ya da defter sayfası gibi. Serif yazı, Romen rakamlı workspace'ler, italik pencere başlıkları ve ince çift çizgiler. Renk yalnızca etkin olanın altını çizer. Başlatıcı, sözlük kartı gibi ortada açılır.",
     k: "90'ların arayüzü: kabartma düğmeler, gömme göstergeler, piksel yazı. Etkin pencerenin başlık çubuğu vurgu renginde dolar; başlatıcı başlık şeritli eski bir diyalog kutusu gibi açılır, ses göstergesi bloklarla dolar.",
     l: "Cam kapsüller ve dinamik ada. Altta üç ayrı buzlu cam kapsül: workspace'ler, başlat düğmesi ile uygulamalar, tepsi ve iki satırlı saat. Pencere başlığı, medya ve sistem değerleri üstteki siyah adaya taşınır. Başlatıcı ortada açılır.",
+    m: "Tek parça buzlu cam. Bar ekranın kenarından ayrık duran, köşeleri yuvarlak, ince ışıklı kenarlı tek bir cam levha; arkasındaki duvar kâğıdı bulanık görünür. Etkin workspace açık cam bir karo, saat ortada. Başlatıcı ve bildirimler de camdan.",
     g: "GNOME'a benzer: solda Etkinlikler düğmesi ve hap biçimli workspace göstergesi, ortada tarih ve saat, sağda tek parça sistem menüsü. Bildirimler üst ortadan iner.",
   };
   const accentList = ["#8fd3ff", "#fbc419", "#7fe0b5", "#ff8f6b", "#b9a7ff", "#ff7eb6", "#ecebe7"];
@@ -1676,7 +1708,7 @@ p { margin: 0; max-width: 66ch; }
   };
   try {
     const saved = JSON.parse(localStorage.getItem("kabuk-prefs") || "{}");
-    if (/^[a-l]$/.test(saved.dir || "")) state.dir = saved.dir;
+    if (/^[a-m]$/.test(saved.dir || "")) state.dir = saved.dir;
     if (/^#[0-9a-f]{6}$/i.test(saved.accent || "")) state.accent = saved.accent;
     if (/^(top|bottom|left|right)$/.test(saved.pos || "")) state.pos = saved.pos;
     if (/^(system|tr|en)$/.test(saved.lang || "")) state.langSetting = saved.lang;
@@ -2483,6 +2515,8 @@ launcher   idle      Alt+Space
   miniLook.l = `<div style="position:absolute;left:5px;right:5px;top:13px;bottom:18px;display:grid;grid-template-columns:1.3fr 1fr;grid-template-rows:1fr 1fr;gap:4px"><span style="grid-row:span 2;border:1px solid VAR;border-radius:4px"></span><span style="border:1px solid #2a2c31;border-radius:4px"></span><span style="border:1px solid #2a2c31;border-radius:4px"></span></div>
         <div style="position:absolute;left:50%;top:3px;width:30px;height:7px;margin-left:-15px;border-radius:4px;background:#000;box-shadow:0 0 0 1px #2a2c31"></div>
         <div style="position:absolute;left:0;right:0;bottom:3px;height:11px;display:flex;justify-content:center;gap:4px"><span style="width:18px;background:#26282c;border:1px solid #4a4d53;border-radius:6px;display:flex;align-items:center;justify-content:center"><i style="width:8px;height:4px;border-radius:2px;background:VAR"></i></span><span style="width:38px;background:#26282c;border:1px solid #4a4d53;border-radius:6px;display:flex;align-items:center;justify-content:center;gap:2px"><i style="width:5px;height:5px;background:VAR"></i><i style="width:5px;height:5px;background:#888"></i><i style="width:5px;height:5px;background:#888"></i><i style="width:5px;height:5px;background:#888"></i></span><span style="width:24px;background:#26282c;border:1px solid #4a4d53;border-radius:6px;display:flex;align-items:center;justify-content:center"><i style="width:12px;height:2px;background:#ddd"></i></span></div>`;
+  miniLook.m = `<div style="position:absolute;inset:0;background:linear-gradient(120deg,#2b2450,#12303f 60%,#15151f)"></div><div style="position:absolute;left:5px;right:5px;top:4px;height:11px;border-radius:5px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3);display:flex;align-items:center;justify-content:space-between;padding:0 5px"><span style="display:flex;gap:2px"><i style="width:7px;height:6px;border-radius:2px;background:VAR"></i><i style="width:5px;height:6px;border-radius:2px;background:rgba(255,255,255,.35)"></i></span><i style="width:14px;height:2px;background:#eee"></i><i style="width:16px;height:2px;background:#ccc"></i></div>
+        <div style="position:absolute;left:5px;right:5px;top:19px;bottom:5px;display:grid;grid-template-columns:1.3fr 1fr;grid-template-rows:1fr 1fr;gap:4px"><span style="grid-row:span 2;background:#0b0c11;border:1px solid VAR;border-radius:4px"></span><span style="background:#0b0c11;border:1px solid #3a3d49;border-radius:4px"></span><span style="background:#0b0c11;border:1px solid #3a3d49;border-radius:4px"></span></div>`;
   miniLook.g = `<div style="position:absolute;left:0;right:0;top:0;height:10px;background:#000;display:flex;align-items:center;justify-content:space-between;padding:0 5px"><span style="display:flex;gap:2px;align-items:center"><i style="width:10px;height:2px;background:#ddd"></i><i style="width:7px;height:3px;border-radius:2px;background:VAR"></i><i style="width:3px;height:3px;border-radius:2px;background:#777"></i></span><span style="width:16px;height:2px;background:#ddd"></span><span style="width:12px;height:5px;border-radius:3px;background:#2e2e32"></span></div>
         <div style="position:absolute;left:5px;right:5px;top:14px;bottom:5px;display:grid;grid-template-columns:1.3fr 1fr;grid-template-rows:1fr 1fr;gap:4px"><span style="grid-row:span 2;border:1px solid #3a3a3a;border-radius:5px"></span><span style="border:1px solid #262626;border-radius:5px"></span><span style="border:1px solid #262626;border-radius:5px"></span></div>`;
   const saverArt = () => ({
@@ -2514,6 +2548,8 @@ launcher   idle      Alt+Space
     k: { r: 0, sw: 2, solid: true, page: "surf-sel", ink: "fg-s", block: true },
     // Damla: soft and solid on light pages, as frosted glass.
     l: { r: 2.5, sw: 1, solid: true, page: { dark: "fg-s", light: "surf" }, ink: "faint", soft: true },
+    // Cam: clear panes, only their edges drawn.
+    m: { r: 3, sw: 1.3, solid: false, page: "surf-sel", ink: "fg-s" },
   };
   function systemIcon(kind, dir, mode) {
     const look = sysIconLook[dir] || sysIconLook.a;

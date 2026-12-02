@@ -1088,6 +1088,35 @@ p { margin: 0; max-width: 66ch; }
 .screen[data-dir="l"] .osd { background: var(--surf); border: 1px solid var(--surf-line); border-radius: 999px; }
 .screen[data-dir="l"] .osd .track i { background: var(--accent-fill); }
 
+/* ---------------- M · Cam: one pane of frosted glass ---------------- */
+.screen[data-dir="m"] {
+  --fg-s: #f5f6fb; --dim: #bcc1d0; --faint: #4d5160; --line-s: #30333f; --accent-s: #b9a2ff;
+  --edge: 12px; --bar-h: 42px; --rail: 58px; --pad: 10px; --gap: 10px; --radius: 14px; --win-bg: #0b0c11; --win-line: #2a2d38;
+  --glass: rgba(58,62,80,.42); --glass-line: rgba(255,255,255,.1); --surf: rgba(30,32,42,.95); --surf-alt: rgba(22,24,32,.95); --surf-sel: rgba(255,255,255,.16); --surf-line: #444857;
+  --ui: "Inter", "Segoe UI", sans-serif; --num: "Inter", "Segoe UI", sans-serif;
+}
+.screen[data-dir="m"] .bar { background: var(--glass); backdrop-filter: blur(28px) saturate(1.5); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--glass-line); font-size: 13px; }
+.screen[data-dir="m"]:is([data-pos="top"], [data-pos="bottom"]) .bar { padding: 0 8px; }
+.screen[data-dir="m"]:is([data-pos="left"], [data-pos="right"]) .bar { padding: 8px 0; }
+.screen[data-dir="m"][data-pos] :is(.bar-l, .bar-c, .bar-r) { gap: 4px; }
+.screen[data-dir="m"] .layout-ind { display: none; }
+.screen[data-dir="m"] .ws-list { gap: 4px; }
+.screen[data-dir="m"] .ws { width: 26px; height: 26px; border-radius: 8px; font-size: 12.5px; font-weight: 500; }
+.screen[data-dir="m"] .ws.on { background: var(--surf-sel); font-weight: 600; }
+.screen[data-dir="m"] .ws.busy:not(.on)::after { content: ""; position: absolute; bottom: 3px; width: 8px; height: 2px; border-radius: 1px; background: var(--dim); }
+.screen[data-dir="m"] .win.active { border-color: var(--accent-s); }
+.screen[data-dir="m"] .launcher { left: 50%; top: 220px; transform: translateX(-50%); width: 700px; background: var(--surf); backdrop-filter: blur(30px); border: 1px solid var(--surf-line); border-radius: 20px; padding: 10px; box-shadow: 0 30px 80px var(--shadow); }
+.screen[data-dir="m"] .l-in { padding: 10px 12px 14px; border-bottom: 1px solid var(--line-s); color: var(--dim); }
+.screen[data-dir="m"] .l-list { padding-top: 8px; gap: 2px; }
+.screen[data-dir="m"] .l-row { border-radius: 12px; }
+.screen[data-dir="m"] .l-row.sel { background: var(--surf-sel); }
+.screen[data-dir="m"] .l-row.sel .kind { color: var(--accent-s); }
+.screen[data-dir="m"] .l-foot { display: none; }
+.screen[data-dir="m"] .toast { background: var(--surf); backdrop-filter: blur(20px); border: 1px solid var(--surf-line); border-radius: 16px; box-shadow: 0 16px 40px var(--shadow); }
+.screen[data-dir="m"] .toast .ti { border-radius: 10px; background: var(--accent-fill); color: var(--on-accent); }
+.screen[data-dir="m"] .osd { background: var(--surf); border: 1px solid var(--surf-line); border-radius: 999px; }
+.screen[data-dir="m"] .osd .track i { background: var(--accent-fill); }
+
 /* ===================================================================
    LIGHT MODE — same looks, light surfaces. Accent defaults are darker so they stay readable on white.
    =================================================================== */
@@ -1111,6 +1140,7 @@ p { margin: 0; max-width: 66ch; }
 .screen[data-mode="light"][data-dir="i"] { --desk: #f4f2ee; --fg-s: #111110; --dim: #5e5b55; --faint: #c9c5bd; --line-s: #d3cfc6; --win-bg: #fbfaf8; --win-line: #c9c5bd; --surf: #f4f2ee; --surf-alt: #ebe8e2; --surf-sel: #e2ded6; --surf-line: #8f8a80; --accent-s: #d4231b; --accent2: #d4231b; }
 .screen[data-mode="light"][data-dir="j"] { --desk: #f5f0e6; --fg-s: #1f1b14; --dim: #6b6253; --faint: #d6cdbb; --line-s: #cfc5b2; --win-bg: #fbf8f1; --win-line: #ddd4c2; --surf: #fbf8f1; --surf-alt: #f2ece0; --surf-sel: #ece4d3; --surf-line: #c9bfab; --accent-s: #2f6b3a; }
 .screen[data-mode="light"][data-dir="l"] { --desk: #e7eaee; --fg-s: #14161a; --dim: #4f555e; --faint: #c3c8cf; --line-s: #d3d7dd; --win-bg: #ffffff; --win-line: #d5d9df; --glass: rgba(255,255,255,.58); --glass-line: rgba(255,255,255,.72); --surf: rgba(255,255,255,.96); --surf-alt: rgba(244,245,247,.96); --surf-sel: rgba(0,0,0,.08); --surf-line: #cdd1d8; --accent-s: #15803d; }
+.screen[data-mode="light"][data-dir="m"] { --desk: #e6e8f1; --fg-s: #14151c; --dim: #4b4f60; --faint: #c2c6d2; --line-s: #d2d5e0; --win-bg: #ffffff; --win-line: #d4d7e2; --glass: rgba(255,255,255,.55); --glass-line: rgba(255,255,255,.4); --surf: rgba(255,255,255,.96); --surf-alt: rgba(243,244,250,.96); --surf-sel: rgba(20,21,40,.1); --surf-line: #cbcedb; --accent-s: #6741d9; }
 .screen[data-mode="light"][data-dir="k"] { --desk: #d4d0c8; --fg-s: #000000; --dim: #4a4a4a; --faint: #a0a0a0; --line-s: #808080; --win-bg: #ffffff; --win-line: #000; --surf: #d4d0c8; --surf-alt: #c8c4bc; --surf-sel: #b8b4ac; --surf-line: #000; --accent-s: #1f3fbf; --hi: #ffffff; --lo: #404040; --hi2: #e8e6e1; --sunken: inset 1px 1px 0 #808080, inset -1px -1px 0 #ffffff, inset 2px 2px 0 #404040; }
 /* GNOME keeps its black top bar in light mode too */
 .screen[data-mode="light"][data-dir="g"] .bar { --fg-s: #f6f5f4; --dim: #a8a6a3; color: var(--fg-s); }

@@ -1,4 +1,4 @@
-//! Theme tokens of the eleven looks, generated from the design page into
+//! Theme tokens of the twelve looks, generated from the design page into
 //! `themes/<code>.toml` by `tools/extract-themes.js` and embedded here.
 //!
 //! M1 provides token lookup (colours, sizes, fonts) per look and mode. The contrast
@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-const SOURCES: [(&str, &str); 11] = [
+const SOURCES: [(&str, &str); 12] = [
     ("a", include_str!("../../../themes/a.toml")),
     ("b", include_str!("../../../themes/b.toml")),
     ("c", include_str!("../../../themes/c.toml")),
@@ -29,6 +29,7 @@ const SOURCES: [(&str, &str); 11] = [
     ("i", include_str!("../../../themes/i.toml")),
     ("j", include_str!("../../../themes/j.toml")),
     ("l", include_str!("../../../themes/l.toml")),
+    ("m", include_str!("../../../themes/m.toml")),
 ];
 
 /// Straight (not premultiplied) sRGB colour, 0-255 channels and 0-1 alpha.
@@ -314,7 +315,7 @@ mod tests {
 
     #[test]
     fn every_look_loads_in_both_modes() {
-        for code in ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "l"] {
+        for code in ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "l", "m"] {
             let t = theme(code).unwrap_or_else(|| panic!("theme {code}"));
             assert_eq!(t.code, code);
             for mode in [Mode::Dark, Mode::Light] {

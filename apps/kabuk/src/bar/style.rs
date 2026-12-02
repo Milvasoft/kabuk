@@ -397,6 +397,10 @@ pub struct Style {
 /// the contrast it was checked against on the desk, light enough to see the blur.
 pub const BLUR_TINT_ALPHA: f32 = 0.6;
 
+/// The same over Cam's pane, clearer (DECISIONS D109): its own glass lies over it too, and
+/// the two together keep the words readable over a white picture.
+pub const PANE_TINT_ALPHA: f32 = 0.45;
+
 /// Heights of the three equaliser bars when shown still (no animation until M10).
 pub const MEDIA_BAR_HEIGHTS: [f32; 3] = [7.0, 12.0, 4.0];
 
@@ -434,7 +438,7 @@ impl Style {
     /// colour, so the text keeps the contrast it was checked against (all looks but Ada,
     /// whose capsules carry their own surface).
     pub fn bar_background(&self) -> Option<Paint> {
-        if !self.solid || self.group_fill().is_some() {
+        if !self.pane() && (!self.solid || self.group_fill().is_some()) {
             return None;
         }
         if self.bar_color.is_some() {
@@ -471,7 +475,22 @@ impl Style {
     /// The bar strip is filled behind everything: a solid background, unless the groups
     /// carry the fill themselves ([`Style::group_fill`]).
     pub fn strip(&self) -> bool {
-        self.solid && self.group_fill().is_none()
+        self.solid && self.group_fill().is_none() && !self.pane()
+    }
+
+    /// How opaque the desk colour lies over the blur behind this look's bar.
+    pub fn tint_alpha(&self) -> f32 {
+        if self.pane() {
+            PANE_TINT_ALPHA
+        } else {
+            BLUR_TINT_ALPHA
+        }
+    }
+
+    /// The whole bar is one pane of glass (Cam, DECISIONS D109): drawn whatever the bar's
+    /// background is, with nothing behind it.
+    pub fn pane(&self) -> bool {
+        self.glass && self.bar_paint.is_some()
     }
 
     pub fn of(look: Look) -> Style {
@@ -487,6 +506,7 @@ impl Style {
             Look::Izgara => izgara(),
             Look::Defter => defter(),
             Look::Damla => damla(),
+            Look::Cam => cam(),
         }
     }
 }
@@ -1059,6 +1079,35 @@ fn damla() -> Style {
     }
 }
 
+/// `.screen[data-dir="m"]`: one floating pane of frosted glass (DECISIONS D109).
+fn cam() -> Style {
+    Style {
+        look: Look::Cam,
+        group: Group::Bare,
+        group_gap: 4.0,
+        bar_paint: Some(Paint {
+            fill: Role::Glass,
+            border: Some((Role::GlassLine, 1.0)),
+            radius: 16.0,
+        }),
+        bar_pad: 8.0,
+        ws: Ws::Tab {
+            size: 26.0,
+            radius: 8.0,
+            busy_w: 8.0,
+            busy_h: 2.0,
+            busy_offset: 3.0,
+        },
+        ws_font: FontRole::Ui,
+        ws_size: 12.5,
+        ws_weight: 500,
+        ws_gap: 4.0,
+        layout: LayoutIndicator::Hidden,
+        glass: true,
+        ..ada()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     //! Every look has a style; the distinctive choices from the design page hold.
@@ -1126,14 +1175,20 @@ mod tests {
         assert!(j.bar_line.is_some_and(|l| l.double) && j.label_typo.small_caps);
         assert!(matches!(j.between, Between::Glyph { .. }));
         // Damla: glass capsules, the figures, title and media left to the island, the
-        // clock in two lines; the only look whose window is blurred behind its groups.
+        // clock in two lines; its window is blurred behind its groups.
         let l = Style::of(Look::Damla);
         assert!(matches!(l.group, Group::Glass { .. }));
         assert_eq!(l.arrangement, Arrangement::Capsules);
         assert!(!l.title && !l.media_group && l.volume_icon_only && l.clock.stacked.is_some());
         assert_eq!(l.bar_paint, None);
+        // Cam: one pane with round corners and a light edge, glass too.
+        let m = Style::of(Look::Cam);
+        assert!(m.pane() && m.title && m.group == Group::Bare);
+        assert_eq!(m.bar_paint.map(|p| (p.fill, p.radius)), Some((Role::Glass, 16.0)));
         for look in Look::ALL {
-            assert_eq!(Style::of(look).glass, look == Look::Damla, "{look:?}");
+            let glass = matches!(look, Look::Damla | Look::Cam);
+            assert_eq!(Style::of(look).glass, glass, "{look:?}");
+            assert_eq!(Style::of(look).pane(), look == Look::Cam, "{look:?}");
         }
         let big = Style::of(Look::Ada).with_text_scale(1.15);
         assert!((big.size(13.0) - 14.95).abs() < 1e-4);
@@ -1192,7 +1247,8 @@ mod tests {
     /// neither setting showed. Only a solid background fills the strip, in every look.
     #[test]
     fn only_a_solid_background_fills_the_strip() {
-        for look in Look::ALL {
+        // Cam's pane is its bar whatever the background (its own test below).
+        for look in Look::ALL.into_iter().filter(|l| *l != Look::Cam) {
             for color in [None, Some([30, 20, 51])] {
                 for wall in [true, false] {
                     let s = Style::of(look).with_bar_color(color).with_wallpaper(wall);
@@ -1220,6 +1276,48 @@ mod tests {
         assert_eq!(chosen.group_fill(), Some(Role::BarFill));
         assert_eq!(solid.with_solid(false).bar_background(), None);
         assert!(!solid.with_solid(false).strip());
+    }
+
+    /// DECISIONS D109: Cam's pane is drawn with every background, nothing behind it; a
+    /// colour the user chose fills it.
+    #[test]
+    fn cams_pane_is_its_bar_whatever_the_background() {
+        for solid in [true, false] {
+            for wall in [true, false] {
+                let s = Style::of(Look::Cam).with_solid(solid).with_wallpaper(wall);
+                assert_eq!(s.bar_background(), s.bar_paint, "{solid} {wall}");
+                assert!(!s.strip(), "{solid} {wall}");
+                let chosen = s.with_bar_color(Some([30, 20, 51])).bar_background().expect("painted");
+                assert_eq!((chosen.fill, chosen.radius), (Role::BarFill, 16.0));
+            }
+        }
+    }
+
+    /// DECISIONS D109: over a white picture (over a black one in light mode) Cam's clearer
+    /// glass still leaves its words 4.5:1.
+    #[test]
+    fn cams_glass_keeps_its_words_readable_over_any_picture() {
+        use kabuk_theme::{contrast, Mode};
+        let alpha = Style::of(Look::Cam).tint_alpha();
+        for (mode, behind) in [(Mode::Dark, 255.0), (Mode::Light, 0.0)] {
+            let t = kabuk_theme::resolve::resolve("m", mode, None).unwrap().tokens;
+            let over = |top: kabuk_theme::Color, a: f32, under: [f32; 3]| {
+                let c = [top.r, top.g, top.b].map(f32::from);
+                [0, 1, 2].map(|i| c[i] * a + under[i] * (1.0 - a))
+            };
+            let glass = t.color("glass").unwrap();
+            let pane = over(glass, glass.a, over(t.color("desk").unwrap(), alpha, [behind; 3]));
+            let fg = t.color("fg-s").unwrap();
+            let rgba = |[r, g, b]: [f32; 3]| contrast::Rgba {
+                r: r.into(),
+                g: g.into(),
+                b: b.into(),
+                a: 1.0,
+            };
+            let ratio = contrast::contrast(rgba([fg.r, fg.g, fg.b].map(f32::from)), rgba(pane));
+            assert!(ratio >= contrast::MIN_TEXT, "{mode:?}: {ratio}");
+        }
+        assert_eq!(Style::of(Look::Damla).tint_alpha(), BLUR_TINT_ALPHA);
     }
 
     /// DECISIONS D57: a colour the user chose fills the whole strip in every look, with

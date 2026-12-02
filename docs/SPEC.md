@@ -12,7 +12,7 @@ How we differ from the competition on Windows (komorebi, GlazeWM, Seelen UI, YAS
 
 - One package: bar, window manager, launcher, notifications, screen saver and settings ship together.
 - There is a settings screen; the text file is still fully authoritative and is live-reloaded.
-- Looks good out of the box (11 built-in looks, light/dark mode).
+- Looks good out of the box (12 built-in looks, light/dark mode).
 - Crash-safe: under no circumstances is a window left hidden or the taskbar left missing.
 - Works with games and anti-cheat without issues.
 
@@ -25,7 +25,7 @@ Target platform: Windows 11.
 ### 2.1 Bar
 
 - A separate bar on every monitor. Settings offer "All" or "Main only".
-- Position: top, bottom, left, right. Every look has a default position (Ada, Çizgi, Devre, Rıhtım, Etkinlik, Izgara, Defter: top; Ray: left; Konsol, Pano, Damla: bottom). If the user changes it, "Use default" restores it.
+- Position: top, bottom, left, right. Every look has a default position (Ada, Çizgi, Devre, Rıhtım, Etkinlik, Izgara, Defter, Cam: top; Ray: left; Konsol, Pano, Damla: bottom). If the user changes it, "Use default" restores it.
 - The bar reserves space from the Windows work area on the chosen edge; maximised windows do not go under the bar.
 - In vertical positions (left, right) the clock is written stacked; the window title, date, media text and network speed are hidden.
 - Modules (each can be turned on and off individually in settings; a disabled module leaves the bar immediately):
@@ -108,7 +108,7 @@ The windows on screen saved under a name and brought back later as they were, in
 
 ### 2.5 Launcher
 
-- Default shortcut `Win+R`. Depending on the look it opens centred (Ada, Devre, Rıhtım, Etkinlik, Defter, Damla), full-width under the bar (Çizgi), beside the rail (Ray), from the bottom like fzf (Konsol), at the bar's start corner like a start menu (Pano) or against the bar at its start corner (Izgara).
+- Default shortcut `Win+R`. Depending on the look it opens centred (Ada, Devre, Rıhtım, Etkinlik, Defter, Damla, Cam), full-width under the bar (Çizgi), beside the rail (Ray), from the bottom like fzf (Konsol), at the bar's start corner like a start menu (Pano) or against the bar at its start corner (Izgara).
 - Layout profiles (DECISIONS D65): the windows open now saved under a name (Settings › Windows), opened again in one go from the settings, the launcher or `kabuk msg profile <name>`: open programs go to their places, the rest start and their windows go there.
 - Sources: open windows on all workspaces (selecting one switches to that workspace and focuses it; stands in for Alt+Tab), installed applications (Start menu shortcuts and Store apps), recent files, files and folders in indexed folders, browser bookmarks, system commands (lock, sleep, start screen saver, restart, shut down), calculator (`12*8` → result, Enter copies to the clipboard).
 - Fuzzy search; matched letters are highlighted. Turkish case handling works correctly: searching "EKRANI" finds "Ekranı kilitle" (Lock screen), and the "ı/I" and "i/İ" distinction is preserved.
@@ -186,7 +186,7 @@ Everything a layer changes is recorded first and comes back when the layer is tu
 
 ## 3. Looks
 
-Eleven looks; each in dark and light mode. All colours are tokens (the `.screen[data-dir="x"]` and `.screen[data-mode="light"][data-dir="x"]` blocks on the design page). Detailed visuals: the design page.
+Twelve looks; each in dark and light mode. All colours are tokens (the `.screen[data-dir="x"]` and `.screen[data-mode="light"][data-dir="x"]` blocks on the design page). Detailed visuals: the design page.
 
 | Code | Name | Essence | Default bar | Accent (dark / light) |
 | --- | --- | --- | --- | --- |
@@ -201,6 +201,7 @@ Eleven looks; each in dark and light mode. All colours are tokens (the `.screen[
 | i | Izgara (Grid) | Swiss grid: heavy capitals, workspace blocks the bar's height, a 3 px rule, square corners | Top | `#ff4b3e` / `#d4231b` |
 | j | Defter (Notebook) | Editorial serif: Roman numerals, italics, small capitals, a double rule, a `·` between groups | Top | `#a8d5a2` / `#2f6b3a` |
 | l | Damla (Drop) | Three floating glass capsules: workspaces; the all-apps button and the apps; the tray, the indicators and a two-line clock. The window's title, the media and the system figures leave the bar | Bottom | `#34d158` / `#15803d` |
+| m | Cam (Glass) | One floating pane of frosted glass with round corners and a light edge: workspaces, title and apps; the clock; the figures, the tray and the bell | Top | `#b9a2ff` / `#6741d9` |
 
 The design page's Piksel (`k`) is not part of Kabuk (2026-10-15; `DECISIONS.md` D67).
 
@@ -286,7 +287,7 @@ Each is measurable; each is verified in every release with the tests in PLAN.
 13. **Floating windows** (§2.2).
 14. **Bar position** works on all four edges, and the work area is updated accordingly.
 15. **Multilingual interface** (§7).
-16. **Light and dark mode** in all eleven looks, with the four mode options.
+16. **Light and dark mode** in all twelve looks, with the four mode options.
 17. **Bar modules** turn on and off individually, reflected instantly.
 18. **Readability** (§4).
 19. **Fluid feel.** Kabuk's own surfaces (bar, launcher, notification, OSD) animate at 60 fps or more without dropping frames; window layout transitions do not stutter (see ARCHITECTURE §Animation). Animation setting Full/Reduced/Off; off if Windows' "Animation effects" is off.

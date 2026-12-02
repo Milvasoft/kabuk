@@ -149,6 +149,7 @@ impl LauncherStyle {
             Look::Izgara => izgara(),
             Look::Defter => defter(),
             Look::Damla => damla(),
+            Look::Cam => cam(),
         }
     }
 }
@@ -530,6 +531,21 @@ fn defter() -> LauncherStyle {
             ..a.foot.expect("the shared rules have hints")
         }),
         ..a
+    }
+}
+
+/// `.screen[data-dir="m"] .launcher`: Ada's, squarer, on glass.
+fn cam() -> LauncherStyle {
+    LauncherStyle {
+        look: Look::Cam,
+        place: Place::Centered { top: 220.0 },
+        panel: Some(Paint {
+            fill: Role::Surface,
+            border: Some((Role::SurfaceLine, 1.0)),
+            radius: 20.0,
+        }),
+        foot: None,
+        ..ada()
     }
 }
 

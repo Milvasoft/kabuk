@@ -65,6 +65,27 @@ pub fn centred(edge: Edge, window: Size, size: &BarSize) -> Rect {
     }
 }
 
+/// [`centred`] with as much room at its ends as on its sides: Cam's pane stands in the
+/// middle of the strip its bar reserves (DECISIONS D109; found by the user: it stood off the
+/// screen's edge but against the windows).
+pub fn pane(edge: Edge, window: Size, size: &BarSize) -> Rect {
+    let c = centred(edge, window, size);
+    let half = size.distance / 2.0;
+    if vertical(edge) {
+        Rect {
+            y: half,
+            h: window.h - size.distance,
+            ..c
+        }
+    } else {
+        Rect {
+            x: half,
+            w: window.w - size.distance,
+            ..c
+        }
+    }
+}
+
 /// The OLED shift turned so that, across the bar, it moves toward the screen edge
 /// (into the free distance) and never past the reserved strip.
 pub fn shift_toward_edge(edge: Edge, (sx, sy): (i32, i32)) -> (i32, i32) {
@@ -94,11 +115,12 @@ pub fn glass_shapes(layout: &kabuk_ui::node::Layout, origin: Point, scale: Scale
         .iter()
         .filter_map(|d| match d {
             kabuk_ui::node::Draw::Panel { rect, paint } if paint.fill == kabuk_ui::node::Role::Glass => {
+                let (x, y) = (scale.px(rect.x + origin.x), scale.px(rect.y + origin.y));
                 let r = PxRect {
-                    x: scale.px(rect.x + origin.x),
-                    y: scale.px(rect.y + origin.y),
-                    w: scale.px(rect.w),
-                    h: scale.px(rect.h),
+                    x,
+                    y,
+                    w: scale.px(rect.right() + origin.x) - x,
+                    h: scale.px(rect.bottom() + origin.y) - y,
                 };
                 let radius = scale.px(paint.radius.min(rect.h / 2.0).min(rect.w / 2.0));
                 Some((r, radius))
@@ -185,6 +207,49 @@ mod tests {
         assert_eq!(at(Edge::Top), (0, 57, 1000, 3));
         assert_eq!(at(Edge::Right), (0, 0, 3, 60));
         assert_eq!(at(Edge::Left), (997, 0, 3, 60));
+    }
+
+    /// Found by looking at Cam's pane at 125 %: the glass ended a pixel past its panel, a
+    /// dark line under it. A shape ends where the panel's edge is, not its rounded size on.
+    #[test]
+    fn the_glass_ends_where_its_panel_does() {
+        use kabuk_ui::node::{Draw, Layout, Paint, Role};
+        let l = Layout {
+            draws: vec![Draw::Panel {
+                rect: Rect::new(6.0, 6.0, 34.0, 34.0),
+                paint: Paint {
+                    fill: Role::Glass,
+                    border: None,
+                    radius: 16.0,
+                },
+            }],
+            ..Layout::default()
+        };
+        let (r, _) = glass_shapes(&l, Point::default(), Scale(1.25))[0];
+        assert_eq!((r.y + r.h, r.x + r.w), (50, 50));
+    }
+
+    /// Found by the user: Cam's pane did not stand in the middle of its room.
+    #[test]
+    fn a_pane_has_the_same_room_on_every_side() {
+        let s = BarSize {
+            distance: 12.0,
+            height: 42.0,
+            rail: 58.0,
+        };
+        for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+            let window = if vertical(edge) {
+                Size { w: 70.0, h: 1000.0 }
+            } else {
+                Size { w: 1000.0, h: 54.0 }
+            };
+            let r = pane(edge, window, &s);
+            assert_eq!(
+                (r.x, r.y, window.w - r.right(), window.h - r.bottom()),
+                (6.0, 6.0, 6.0, 6.0),
+                "{edge:?}"
+            );
+        }
     }
 
     #[test]

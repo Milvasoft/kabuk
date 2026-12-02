@@ -280,7 +280,7 @@ pub fn default_look() -> Look {
 /// The environment variable a debug build takes its default look from (tests).
 pub const TEST_DEFAULT_LOOK: &str = "KABUK_TEST_DEFAULT_LOOK";
 
-/// The eleven looks (SPEC §3). Serialized by their ASCII proper names.
+/// The twelve looks (SPEC §3). Serialized by their ASCII proper names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Look {
@@ -299,10 +299,12 @@ pub enum Look {
     Defter,
     /// Three floating glass capsules at the bottom (DECISIONS D99).
     Damla,
+    /// One pane of frosted glass (DECISIONS D109).
+    Cam,
 }
 
 impl Look {
-    pub const ALL: [Look; 11] = [
+    pub const ALL: [Look; 12] = [
         Look::Ada,
         Look::Cizgi,
         Look::Devre,
@@ -314,6 +316,7 @@ impl Look {
         Look::Izgara,
         Look::Defter,
         Look::Damla,
+        Look::Cam,
     ];
 
     /// The look's code in the design page and in `themes/<code>.toml`.
@@ -330,6 +333,7 @@ impl Look {
             Look::Izgara => "i",
             Look::Defter => "j",
             Look::Damla => "l",
+            Look::Cam => "m",
         }
     }
 
@@ -418,7 +422,7 @@ impl CursorStyle {
     /// The look's own style.
     pub fn of(look: Look) -> CursorStyle {
         match look {
-            Look::Ada | Look::Rihtim | Look::Etkinlik | Look::Pano | Look::Damla => CursorStyle::Round,
+            Look::Ada | Look::Rihtim | Look::Etkinlik | Look::Pano | Look::Damla | Look::Cam => CursorStyle::Round,
             Look::Cizgi | Look::Defter => CursorStyle::Slim,
             Look::Izgara => CursorStyle::Block,
             Look::Devre => CursorStyle::Circuit,
@@ -780,14 +784,14 @@ pub struct Bar {
     /// Whether Rıhtım's dock hides; unset, it does as the bar does.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dock_autohide: Option<bool>,
-    /// What fills the bar's whole reserved edge over the wallpaper (DECISIONS D28).
-    pub background: BarBackground,
-    /// The bar's thickness in DIPs (its height on the top or bottom edge, its width on
-    /// the left or right); `None` keeps the look's own (DECISIONS D29).
     /// Whether the dock lies over the windows instead of pushing them: Rıhtım's dock and
     /// Damla's bar (DECISIONS D108). Unset, as before it: only Rıhtım's hiding dock does.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dock_over_windows: Option<bool>,
+    /// What fills the bar's whole reserved edge over the wallpaper (DECISIONS D28).
+    pub background: BarBackground,
+    /// The bar's thickness in DIPs (its height on the top or bottom edge, its width on
+    /// the left or right); `None` keeps the look's own (DECISIONS D29).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
     /// Tray icons kept on the bar; the rest open from the overflow button (DECISIONS D26).
@@ -806,10 +810,6 @@ impl Bar {
     pub fn dock_hides(&self) -> bool {
         self.dock_autohide.unwrap_or(self.autohide)
     }
-}
-
-impl Default for Bar {
-    fn default() -> Self {
 
     /// Whether Rıhtım's dock lies over the windows (D108).
     pub fn dock_over(&self) -> bool {
@@ -820,16 +820,20 @@ impl Default for Bar {
     pub fn bar_over(&self, look: Look) -> bool {
         look == Look::Damla && self.dock_over_windows == Some(true)
     }
+}
+
+impl Default for Bar {
+    fn default() -> Self {
         Bar {
             position: BarPosition::Default,
             monitors: BarMonitors::All,
             autohide: false,
             dock_autohide: None,
+            dock_over_windows: None,
             background: BarBackground::Solid,
             height: None,
             tray_shown: 3,
             modules: Modules::default(),
-            dock_over_windows: None,
             color: String::new(),
         }
     }

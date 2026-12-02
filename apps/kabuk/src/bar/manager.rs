@@ -45,7 +45,7 @@ use kabuk_win::window::Hwnd;
 
 use super::dock;
 use super::geometry::{self, BarSize};
-use super::style::{Arrangement, Style, BLUR_TINT_ALPHA};
+use super::style::{Arrangement, Style};
 use super::theme;
 use super::tooltip;
 use super::view::{self, BarData, Title, Volume, Workspace};
@@ -2696,6 +2696,7 @@ impl Shared {
             || after.bar.background != before.bar.background
             || after.bar.autohide != before.bar.autohide
             || after.bar.dock_hides() != before.bar.dock_hides()
+            || after.bar.dock_over_windows != before.bar.dock_over_windows
             || after.appearance.look != before.appearance.look;
         if layout_changed {
             self.look = resolve_look(
@@ -2723,7 +2724,6 @@ impl Shared {
         self.apply_gestures();
         // A figure's module turned on or off.
         self.schedule_figures();
-            || after.bar.dock_over_windows != before.bar.dock_over_windows
     }
 
     /// Recreates every bar (and Rıhtım's dock) from the current monitors and configuration.
@@ -2852,7 +2852,6 @@ impl Shared {
                 None
             }
         };
-        self.set_backdrop(window.hwnd());
         tracing::info!(device = %monitor.device, ?edge, ?strip, ?rect, "dock placed");
         Ok(Dock {
             _drag: drag_watch(window.hwnd()),
@@ -2866,10 +2865,10 @@ impl Shared {
             strip,
             rect,
             rest,
+            cut: None,
             glass: None,
             frosted: Vec::new(),
             tint: [0; 4],
-            cut: None,
             drawn: None,
             apps: Vec::new(),
             layout: Layout::default(),
@@ -4033,11 +4032,11 @@ impl Shared {
         let style = match &self.dock {
             Some(d) => self.dock_style(d.edge, d.scale, px_rect(d.monitor.rect)),
             None => return Ok(false),
+        };
         // A blur covers the panel alone (found by the user with a picture: the acrylic of
         // the bars frosted the dock's whole window, the room its tiles grow into, as a
         // square behind it; DECISIONS D99).
         let tint = (self.config().bar.background == BarBackground::Blur).then(|| self.blur_tint());
-        };
         let Some(d) = self.dock.as_mut() else { return Ok(false) };
         // Aside for a full-screen program: not drawn (D85).
         if d.aside {
@@ -4104,6 +4103,7 @@ impl Shared {
             d.scale,
             (origin.x, origin.y),
             None,
+        )?;
         match tint {
             Some(tint) => {
                 let shapes = geometry::glass_shapes(&layout, origin, d.scale);
@@ -4120,7 +4120,6 @@ impl Shared {
                 d.frosted.clear();
             }
         }
-        )?;
         if let Some(r) = moved {
             d.window.set_rect(r);
         }
@@ -4159,7 +4158,7 @@ impl Shared {
     /// The colour laid over a blur: the one the user chose (D57), else the look's desk
     /// colour; black is the desk of the dark modes.
     fn blur_tint(&self) -> [u8; 4] {
-        let alpha = (BLUR_TINT_ALPHA * f32::from(u8::MAX)).round() as u8;
+        let alpha = (self.look.style.tint_alpha() * f32::from(u8::MAX)).round() as u8;
         let (r, g, b) = match bar_color(self.config()) {
             Some([r, g, b]) => (r, g, b),
             None => self.look.tokens.color("desk").map_or((0, 0, 0), |d| (d.r, d.g, d.b)),
@@ -4168,7 +4167,7 @@ impl Shared {
     }
 
     fn set_backdrop(&self, hwnd: Hwnd) {
-        // Damla frosts its capsules alone, through `Bar::glass` (D99).
+        // Damla and Cam frost their capsules or pane alone, through `Bar::glass` (D99).
         let tint =
             (self.config().bar.background == BarBackground::Blur && !self.look.style.glass).then(|| self.blur_tint());
         if hwnd.set_blur_behind(tint) {
@@ -4181,23 +4180,6 @@ impl Shared {
     /// Cuts bar `i` to the capsules and frosts them (D99). Only what changed is touched.
     fn frost_bar(&mut self, i: usize, shapes: Vec<(PxRect, i32)>, tint: [u8; 4], growing: bool) {
         let bar = &mut self.bars[i];
-        if bar.glass.is_none() {
-            match Glass::new(bar.window.hwnd()) {
-                Ok(glass) => bar.glass = Some(glass),
-                Err(e) => tracing::warn!(error = %e, "no glass behind the capsules"),
-            }
-        }
-        let frost = |result: std::io::Result<()>| {
-            if let Err(e) = result {
-                tracing::warn!(error = %e, "the capsules' glass not set");
-            }
-        };
-        if tint != bar.tint {
-            bar.tint = tint;
-            if let Some(glass) = &bar.glass {
-                frost(glass.set_tint(tint));
-            }
-        }
         let changed = shapes != bar.cut;
         let glass = glass_of(&mut bar.glass, bar.window.hwnd(), &mut bar.tint, tint);
         if let (Some(glass), true) = (glass, changed) {
@@ -4215,6 +4197,11 @@ impl Shared {
             // Hidden, what is left on the screen is its side, not a capsule: the mouse has to
             // be able to find it there.
             let mut taking_the_mouse = shapes.clone();
+            // A pane's window is cut square: a round cut takes the corners' soft edge away
+            // (found by the user: a whitish, broken line around it).
+            if self.look.style.pane() {
+                taking_the_mouse.iter_mut().for_each(|(_, radius)| *radius = 0);
+            }
             if bar.peek.is_some() {
                 let size = (bar.rect.w, bar.rect.h);
                 taking_the_mouse.push((geometry::sliver(bar.edge, size, peek_px(bar.scale)), 0));
@@ -5159,7 +5146,10 @@ impl Shared {
                 w: scale.dips(bar.rect.w),
                 h: scale.dips(bar.rect.h),
             };
-            let content = if background == BarBackground::Off {
+            // Cam's pane floats in the middle of its strip on every background (D109).
+            let content = if style.pane() {
+                geometry::pane(bar.edge, window, &size)
+            } else if background == BarBackground::Off {
                 geometry::content(bar.edge, window, &size)
             } else {
                 geometry::centred(bar.edge, window, &size)
