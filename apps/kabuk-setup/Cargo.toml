@@ -12,6 +12,9 @@ kabuk-core.workspace = true
 kabuk-i18n.workspace = true
 kabuk-win.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [build-dependencies]
 embed-manifest.workspace = true
 embed-resource.workspace = true

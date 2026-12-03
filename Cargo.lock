@@ -434,6 +434,7 @@ dependencies = [
  "kabuk-core",
  "kabuk-i18n",
  "kabuk-win",
+ "tempfile",
 ]
 
 [[package]]

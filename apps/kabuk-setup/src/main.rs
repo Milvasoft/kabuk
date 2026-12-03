@@ -10,7 +10,10 @@
 
 #![windows_subsystem = "windows"]
 
-use std::path::Path;
+use std::fs::File;
+use std::io::Read;
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use kabuk_core::install::{Roots, START};
@@ -42,6 +45,9 @@ fn quiet(args: &[String]) -> bool {
 
 fn run(args: Vec<String>) -> i32 {
     let quiet = quiet(&args);
+    // Started from the Downloads folder: libraries and the programs started later are not
+    // looked for there.
+    kabuk_win::system::settle_process();
     kabuk_win::system::com_init();
     let i18n = kabuk_win::system::i18n(None);
     let title = i18n.tr("setup-title");
@@ -108,8 +114,9 @@ fn install(roots: &Roots, startup: bool) -> std::io::Result<()> {
     if installed.is_file() {
         let _ = Command::new(&installed).arg("--restore").status();
     }
-    let dir = std::env::temp_dir().join(format!("kabuk-setup-{}", std::process::id()));
-    let result = unpack(&dir).and_then(|()| {
+    let dir = unpack_dir();
+    let result = unpack(&dir, payload::FILES).and_then(|_held| {
+        // `_held` keeps every program open, unchangeable, until the install has read it.
         let status = Command::new(dir.join("kabuk.exe"))
             .args(["--install", "--quiet", "--startup", if startup { "on" } else { "off" }])
             .status()?;
@@ -123,13 +130,44 @@ fn install(roots: &Roots, startup: bool) -> std::io::Result<()> {
     result
 }
 
-/// Writes the programs the setup holds into `dir`.
-fn unpack(dir: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dir)?;
-    for (name, bytes) in payload::FILES {
-        std::fs::write(dir.join(name), bytes)?;
+/// A temporary folder of a name nobody can guess beforehand (it was the setup's process
+/// id: security review KBK-APP-03).
+fn unpack_dir() -> PathBuf {
+    use std::hash::BuildHasher;
+    let random = std::collections::hash_map::RandomState::new().hash_one(std::process::id());
+    std::env::temp_dir().join(format!("kabuk-setup-{random:016x}"))
+}
+
+/// Who else may open a program the setup holds open: readers only, nobody who would
+/// write, rename or delete it (`FILE_SHARE_READ`).
+const SHARE_READ: u32 = 1;
+
+/// Writes `files` (the programs the setup holds) into `dir`, a folder made new for them
+/// (one already there is refused), and returns them held open so that nothing can change
+/// them before they run; each is read back and must be what the setup holds (security
+/// review KBK-APP-03).
+fn unpack(dir: &Path, files: &[(&str, &[u8])]) -> std::io::Result<Vec<File>> {
+    std::fs::create_dir(dir)?;
+    let mut held = Vec::new();
+    for (name, bytes) in files {
+        let path = dir.join(name);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, bytes))?;
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(SHARE_READ)
+            .open(&path)?;
+        let mut written = Vec::with_capacity(bytes.len());
+        file.read_to_end(&mut written)?;
+        if written != *bytes {
+            return Err(std::io::Error::other(format!("{name} changed after it was written")));
+        }
+        held.push(file);
     }
-    Ok(())
+    Ok(held)
 }
 
 #[cfg(test)]
@@ -154,6 +192,33 @@ mod tests {
         assert!(!start_at_sign_in(true, false, never), "off stays off");
         assert!(start_at_sign_in(false, false, || true), "asked: the answer");
         assert!(!start_at_sign_in(false, true, || false), "asked: the answer");
+    }
+
+    /// Security review KBK-APP-03: the folder is new each time and refused when it is
+    /// already there; the programs written into it are held so that nothing can replace
+    /// or delete them, while they can still be read (and run).
+    #[test]
+    fn the_programs_are_unpacked_into_a_new_folder_and_held() {
+        assert_ne!(unpack_dir(), unpack_dir(), "names are not guessable");
+        let root = tempfile::tempdir().unwrap();
+        let taken = root.path().join("taken");
+        std::fs::create_dir(&taken).unwrap();
+        let files: &[(&str, &[u8])] = &[("kabuk.exe", b"MZ one"), ("kabuk-watchdog.exe", b"MZ two")];
+        assert!(unpack(&taken, files).is_err(), "a folder already there");
+        let dir = root.path().join("new");
+        let held = unpack(&dir, files).unwrap();
+        assert_eq!(held.len(), files.len());
+        for (name, bytes) in files {
+            let path = dir.join(name);
+            assert!(
+                std::fs::OpenOptions::new().write(true).open(&path).is_err(),
+                "{name} writable"
+            );
+            assert!(std::fs::remove_file(&path).is_err(), "{name} deletable");
+            assert_eq!(std::fs::read(&path).unwrap(), *bytes, "{name} readable");
+        }
+        drop(held);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
