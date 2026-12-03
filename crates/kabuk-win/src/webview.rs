@@ -12,14 +12,15 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2, ICoreWebView2Controller, ICoreWebView2Environment,
-    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+    CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2, ICoreWebView2Controller, ICoreWebView2Controller4,
+    ICoreWebView2Environment, ICoreWebView2NavigationStartingEventArgs, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
 };
 use webview2_com::{
     CoTaskMemPWSTR, CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler,
-    WebMessageReceivedEventHandler, WebResourceRequestedEventHandler,
+    NavigationStartingEventHandler, NewWindowRequestedEventHandler, WebMessageReceivedEventHandler,
+    WebResourceRequestedEventHandler,
 };
-use windows::core::{HSTRING, PCWSTR, PWSTR};
+use windows::core::{Interface, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{E_POINTER, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::SHCreateMemStream;
@@ -34,6 +35,37 @@ use crate::window::Hwnd;
 
 /// Where the pages live.
 pub const ORIGIN: &str = "https://kabuk.settings/";
+
+/// What the pages may load: only their own files, inline styles (the page sets colours
+/// on elements) and `data:` pictures (wallpaper previews); no other origin, no plugins,
+/// no forms, no framing.
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
+     img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; \
+     frame-ancestors 'none'";
+
+/// Whether `uri` is one of the settings pages. The window goes nowhere else, and only
+/// these pages may talk to Rust (security review KBK-CRT-02): a page anything else put
+/// there (a link or a file dropped on the window) gets no answer.
+pub fn is_own(uri: &str) -> bool {
+    uri.starts_with(ORIGIN)
+}
+
+/// Stops a navigation (of the window or of a frame in it) that leaves the settings pages.
+fn keep_home(args: Option<ICoreWebView2NavigationStartingEventArgs>) -> windows::core::Result<()> {
+    let Some(args) = args else { return Ok(()) };
+    let mut uri = PWSTR::null();
+    // SAFETY: (whole block) the event's own arguments, valid during the handler; `uri` is
+    // a valid out pointer and is freed by `CoTaskMemPWSTR`.
+    unsafe {
+        args.Uri(&mut uri)?;
+        let uri = CoTaskMemPWSTR::from(uri).to_string();
+        if !is_own(&uri) {
+            tracing::warn!("settings window kept from leaving its pages");
+            args.SetCancel(true)?;
+        }
+    }
+    Ok(())
+}
 
 /// A file the page asks for.
 pub struct Resource {
@@ -254,7 +286,10 @@ pub fn open(
                         None => (404, "Not Found", &b""[..], "text/plain"),
                     };
                     let stream = SHCreateMemStream(Some(body));
-                    let headers = HSTRING::from(format!("Content-Type: {mime}"));
+                    let headers = HSTRING::from(format!(
+                        "Content-Type: {mime}\r\nContent-Security-Policy: {CONTENT_SECURITY_POLICY}\r\n\
+                         X-Content-Type-Options: nosniff"
+                    ));
                     let response =
                         env.CreateWebResourceResponse(stream.as_ref(), status, &HSTRING::from(reason), &headers)?;
                     args.SetResponse(&response)?;
@@ -263,11 +298,53 @@ pub fn open(
                 &mut token,
             )
             .map_err(crate::sync::io_error)?;
+        webview
+            .add_NavigationStarting(
+                &NavigationStartingEventHandler::create(Box::new(|_, args| keep_home(args))),
+                &mut token,
+            )
+            .map_err(crate::sync::io_error)?;
+        webview
+            .add_FrameNavigationStarting(
+                &NavigationStartingEventHandler::create(Box::new(|_, args| keep_home(args))),
+                &mut token,
+            )
+            .map_err(crate::sync::io_error)?;
+        // No pop-up windows: they would hold pages outside these rules.
+        webview
+            .add_NewWindowRequested(
+                &NewWindowRequestedEventHandler::create(Box::new(|_, args| {
+                    if let Some(args) = args {
+                        args.SetHandled(true)?;
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )
+            .map_err(crate::sync::io_error)?;
+        // A link or a file dropped on the window is refused rather than opened. A runtime
+        // too old for the switch still keeps the window home (above).
+        if let Err(e) = controller
+            .cast::<ICoreWebView2Controller4>()
+            .and_then(|c| c.SetAllowExternalDrop(false))
+        {
+            tracing::warn!(error = %e, "could not refuse drops on the settings window");
+        }
+        let settings = webview.Settings().map_err(crate::sync::io_error)?;
+        settings
+            .SetAreDevToolsEnabled(cfg!(debug_assertions))
+            .map_err(crate::sync::io_error)?;
         let replier = webview.clone();
         webview
             .add_WebMessageReceived(
                 &WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
                     let Some(args) = args else { return Ok(()) };
+                    let mut source = PWSTR::null();
+                    args.Source(&mut source)?;
+                    if !is_own(&CoTaskMemPWSTR::from(source).to_string()) {
+                        tracing::warn!("message from outside the settings pages ignored");
+                        return Ok(());
+                    }
                     let mut text = PWSTR::null();
                     if args.TryGetWebMessageAsString(&mut text).is_ok() {
                         let text = CoTaskMemPWSTR::from(text).to_string();
@@ -332,5 +409,38 @@ impl Settings {
             }
             i32::try_from(msg.wParam.0).unwrap_or(0)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Edge cases: the pages and their files are the window's own; another site, a host
+    //! that only starts like it, plain http, a file, `about:blank` and a data URL are not.
+    use super::*;
+
+    #[test]
+    fn only_the_settings_pages_are_its_own() {
+        assert!(is_own("https://kabuk.settings/"));
+        assert!(is_own("https://kabuk.settings/index.html?page=bar#x"));
+        for uri in [
+            "https://kabuk.settings.example.com/",
+            "https://kabuk.settingsx/",
+            "http://kabuk.settings/",
+            "https://example.com/https://kabuk.settings/",
+            "file:///C:/Users/x/poc.html",
+            "about:blank",
+            "data:text/html,<script></script>",
+            "",
+        ] {
+            assert!(!is_own(uri), "{uri}");
+        }
+    }
+
+    #[test]
+    fn the_policy_allows_nothing_from_elsewhere() {
+        assert!(CONTENT_SECURITY_POLICY.starts_with("default-src 'self';"));
+        assert!(!CONTENT_SECURITY_POLICY.contains("http"));
+        assert!(!CONTENT_SECURITY_POLICY.contains("unsafe-eval"));
+        assert!(CONTENT_SECURITY_POLICY.contains("script-src 'self';"));
     }
 }
