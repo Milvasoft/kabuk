@@ -3,7 +3,11 @@
 //!
 //! The pipe is created with `FILE_FLAG_FIRST_PIPE_INSTANCE`, so a program that created a
 //! pipe of the same name first (with a looser ACL) makes the server fail instead of
-//! receiving the user's commands; remote clients are rejected.
+//! receiving the user's commands; remote clients are rejected. The server makes its next
+//! instance before it lets go of the one it serves, so the name is never free between
+//! connections. A client talks only to a server run by its own user and lets it know who
+//! is asking but never act as them (security review KBK-CRT-01): the name can be worked
+//! out, and another account on the machine could otherwise take it first.
 
 use std::io::{Read, Write};
 use std::os::windows::io::FromRawHandle;
@@ -27,13 +31,15 @@ use windows::Win32::Security::{
 };
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FlushFileBuffers, FILE_FLAGS_AND_ATTRIBUTES, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_SHARE_NONE,
-    OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
+    OPEN_EXISTING, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
 };
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId, WaitNamedPipeW,
     PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
 };
-use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+};
 
 use crate::handle::OwnedHandle;
 use crate::sync::io_error;
@@ -42,12 +48,29 @@ use crate::sync::io_error;
 pub const MAX_MESSAGE: usize = 1 << 20;
 /// Pipe buffer sizes.
 const BUFFER: u32 = 64 * 1024;
+/// Instances of the pipe: the one being served and the next, made before the first goes.
+const INSTANCES: u32 = 2;
 
 /// The current user's SID as text (`S-1-5-21-…`).
 pub fn user_sid() -> std::io::Result<String> {
+    // SAFETY: the pseudo handle of our own process, valid without closing.
+    process_user_sid(unsafe { GetCurrentProcess() })
+}
+
+/// The SID of the user process `pid` runs as; an error when it cannot be read (a
+/// process of another user or a system service is not this user's to look into).
+pub fn user_sid_of(pid: u32) -> std::io::Result<String> {
+    // SAFETY: opening a process for querying; the handle is owned below.
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.map_err(io_error)?;
+    let process = OwnedHandle::new(process);
+    process_user_sid(process.raw())
+}
+
+fn process_user_sid(process: HANDLE) -> std::io::Result<String> {
     let mut token = HANDLE::default();
-    // SAFETY: our own process; `token` is a valid out pointer, owned below.
-    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }.map_err(io_error)?;
+    // SAFETY: a process handle valid for the call; `token` is a valid out pointer, owned
+    // below.
+    unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) }.map_err(io_error)?;
     let token = OwnedHandle::new(token);
     let mut size = 0u32;
     // SAFETY: a size query; it fails with "insufficient buffer" and sets `size`.
@@ -113,7 +136,9 @@ pub struct PipeServer {
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
-fn create(name: &str, sd: &OnlyUser) -> std::io::Result<OwnedHandle> {
+/// Makes an instance of the pipe; `first` when it must be the very first (a name already
+/// taken, by anyone, is then an error).
+fn create(name: &str, sd: &OnlyUser, first: bool) -> std::io::Result<OwnedHandle> {
     let sa = SECURITY_ATTRIBUTES {
         nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
         lpSecurityDescriptor: sd.0 .0,
@@ -123,9 +148,9 @@ fn create(name: &str, sd: &OnlyUser) -> std::io::Result<OwnedHandle> {
     let h = unsafe {
         CreateNamedPipeW(
             &HSTRING::from(name),
-            FILE_FLAGS_AND_ATTRIBUTES(PIPE_ACCESS_DUPLEX.0 | FILE_FLAG_FIRST_PIPE_INSTANCE.0),
+            FILE_FLAGS_AND_ATTRIBUTES(PIPE_ACCESS_DUPLEX.0 | if first { FILE_FLAG_FIRST_PIPE_INSTANCE.0 } else { 0 }),
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-            1,
+            INSTANCES,
             BUFFER,
             BUFFER,
             0,
@@ -166,7 +191,7 @@ impl PipeServer {
     /// Creates the pipe now (so a name already taken is reported) and serves it.
     pub fn start(name: &str, handler: impl Fn(&str) -> Reply + Send + 'static) -> std::io::Result<PipeServer> {
         let sd = OnlyUser::new(&user_sid()?)?;
-        let first = create(name, &sd)?;
+        let first = create(name, &sd, true)?;
         let stop = Arc::new(AtomicBool::new(false));
         let (stop_t, name_t) = (stop.clone(), name.to_string());
         let thread = std::thread::Builder::new().name("ipc".into()).spawn(move || {
@@ -178,7 +203,7 @@ impl PipeServer {
                 }
                 let h = match pipe.take() {
                     Some(h) => h,
-                    None => match create(&name_t, &sd) {
+                    None => match create(&name_t, &sd, false) {
                         Ok(h) => h,
                         Err(e) => {
                             tracing::error!(error = %e, "command pipe lost");
@@ -198,6 +223,11 @@ impl PipeServer {
                 if !ok {
                     continue;
                 }
+                // The next instance now, while this one still holds the name: dropped
+                // first, the name would be free for a moment for anyone to take.
+                pipe = create(&name_t, &sd, false)
+                    .map_err(|e| tracing::warn!(error = %e, "next command pipe instance not made"))
+                    .ok();
                 let mut file = as_file(&h);
                 let reply = match read_line(&mut file) {
                     Ok(line) => Some(handler(&line)),
@@ -249,6 +279,7 @@ fn open(name: &str, timeout: Duration) -> std::io::Result<OwnedHandle> {
         // SAFETY: a valid name; waits at most `ms` for a free pipe instance.
         let attempt = if unsafe { WaitNamedPipeW(&wide, ms) }.as_bool() {
             // SAFETY: opening an existing pipe for reading and writing.
+            // The server may know who asks but never act as them (`SECURITY_IDENTIFICATION`).
             unsafe {
                 CreateFileW(
                     &wide,
@@ -256,7 +287,7 @@ fn open(name: &str, timeout: Duration) -> std::io::Result<OwnedHandle> {
                     FILE_SHARE_NONE,
                     None,
                     OPEN_EXISTING,
-                    FILE_FLAGS_AND_ATTRIBUTES(0),
+                    SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
                     None,
                 )
             }
@@ -285,17 +316,32 @@ const RETRY: Duration = Duration::from_millis(5);
 
 /// Sends one request line and returns the answer line. `before` gets the server's
 /// process id first (the client lets it take the foreground for `launcher`). No server
-/// gives an error of kind `NotFound`.
+/// gives an error of kind `NotFound`; a server run by another user, which nothing is
+/// sent to, one of kind `PermissionDenied`.
 pub fn request(name: &str, line: &str, timeout: Duration, before: impl FnOnce(u32)) -> std::io::Result<String> {
     let h = open(name, timeout)?;
     let mut pid = 0u32;
     // SAFETY: our client handle; `pid` is a valid out pointer.
-    if unsafe { GetNamedPipeServerProcessId(h.raw(), &mut pid) }.is_ok() {
-        before(pid);
+    unsafe { GetNamedPipeServerProcessId(h.raw(), &mut pid) }.map_err(io_error)?;
+    if !runs_as_me(pid) {
+        tracing::warn!(pid, "command pipe served by another user; nothing sent");
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "the command pipe is not served by this user",
+        ));
     }
+    before(pid);
     let mut file = as_file(&h);
     file.write_all(line.as_bytes())?;
     read_line(&mut file)
+}
+
+/// Whether process `pid` runs as the current user.
+fn runs_as_me(pid: u32) -> bool {
+    match (user_sid_of(pid), user_sid()) {
+        (Ok(theirs), Ok(mine)) => theirs == mine,
+        _ => false,
+    }
 }
 
 /// The SIDs the pipe's DACL allows, for the ACL test.
@@ -396,6 +442,82 @@ mod tests {
             PipeServer::start(&n, echo(tx)).is_err(),
             "a second server on the same name"
         );
+    }
+
+    /// Security review KBK-CRT-01: the client talks only to a server of its own user. The
+    /// System process (id 4) stands for one of another user: it cannot be looked into.
+    #[test]
+    fn a_server_of_another_user_is_not_talked_to() {
+        assert!(runs_as_me(std::process::id()));
+        assert!(!runs_as_me(SYSTEM_PROCESS));
+        assert!(user_sid_of(SYSTEM_PROCESS).map_or(true, |sid| sid != user_sid().unwrap()));
+    }
+
+    /// The process every Windows has under this id.
+    const SYSTEM_PROCESS: u32 = 4;
+
+    /// Security review KBK-CRT-01: between connections the name is never free for
+    /// another first instance; while one is served, the next already waits.
+    #[test]
+    fn the_name_is_never_free_between_connections() {
+        let n = name("held");
+        let (tx, _rx) = mpsc::channel();
+        let _server = PipeServer::start(&n, echo(tx)).unwrap();
+        let sd = OnlyUser::new(&user_sid().unwrap()).unwrap();
+        for i in 0..50 {
+            assert_eq!(request(&n, "x\n", Duration::from_secs(2), |_| {}).unwrap(), "re: x");
+            assert!(create(&n, &sd, true).is_err(), "taken after request {i}");
+        }
+    }
+
+    /// Security review KBK-CRT-01: the server can tell who asks but not act as them.
+    #[test]
+    fn a_server_cannot_act_as_its_client() {
+        use windows::Win32::Security::{
+            RevertToSelf, SecurityIdentification, TokenImpersonationLevel, SECURITY_IMPERSONATION_LEVEL,
+        };
+        use windows::Win32::System::Pipes::ImpersonateNamedPipeClient;
+        use windows::Win32::System::Threading::{GetCurrentThread, OpenThreadToken};
+        let n = name("sqos");
+        let sd = OnlyUser::new(&user_sid().unwrap()).unwrap();
+        let server = create(&n, &sd, true).unwrap();
+        let client_name = n.clone();
+        let client = std::thread::spawn(move || {
+            let h = open(&client_name, Duration::from_secs(2)).unwrap();
+            let mut file = as_file(&h);
+            file.write_all(b"x\n").unwrap();
+            let _ = read_line(&mut file);
+        });
+        // SAFETY: (whole block) our server handle, connected and read before acting as
+        // the client; the thread token is owned and the thread reverts before the end.
+        let level = unsafe {
+            let connected = ConnectNamedPipe(server.raw(), None);
+            assert!(connected.is_ok() || connected.unwrap_err().code() == ERROR_PIPE_CONNECTED.to_hresult());
+            let mut file = as_file(&server);
+            read_line(&mut file).unwrap();
+            ImpersonateNamedPipeClient(server.raw()).unwrap();
+            let mut token = HANDLE::default();
+            let opened = OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, true, &mut token);
+            let mut level = SECURITY_IMPERSONATION_LEVEL::default();
+            let mut size = 0u32;
+            if opened.is_ok() {
+                let token = OwnedHandle::new(token);
+                GetTokenInformation(
+                    token.raw(),
+                    TokenImpersonationLevel,
+                    Some((&mut level as *mut SECURITY_IMPERSONATION_LEVEL).cast()),
+                    std::mem::size_of::<SECURITY_IMPERSONATION_LEVEL>() as u32,
+                    &mut size,
+                )
+                .unwrap();
+            }
+            RevertToSelf().unwrap();
+            file.write_all(b"done\n").unwrap();
+            let _ = FlushFileBuffers(server.raw());
+            level
+        };
+        client.join().unwrap();
+        assert_eq!(level, SecurityIdentification);
     }
 
     /// PLAN M7: the pipe is open only to the current user.
