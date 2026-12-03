@@ -28,10 +28,15 @@ pub const MAX_NAME: usize = 40;
 pub const MAX_SOURCE: usize = 32 * 1024;
 
 /// What a source may not contain: Kabuk gives the inputs, so no resources, no includes,
-/// no entry points or registers of its own.
-const FORBIDDEN: [&str; 14] = [
+/// no entry points or registers of its own; no pasting of tokens (`##`) or moved lines
+/// (`#line`), which would get a word past this list. The list is a first sieve: what the
+/// compiled code may use is checked again (`kabuk_ui::render::wall`, security review
+/// KBK-CRT-07).
+const FORBIDDEN: [&str; 16] = [
     "#include",
     "#pragma",
+    "##",
+    "#line",
     "Texture",
     "SamplerState",
     "sampler",
@@ -397,6 +402,11 @@ default = 0.5
         assert_eq!(check_source(&tex), Err(FormatError::Forbidden("Texture".into())));
         let inc = format!("#include \"x\"\n{ok}");
         assert_eq!(check_source(&inc), Err(FormatError::Forbidden("#include".into())));
+        // Security review KBK-CRT-07: a word pasted together by the preprocessor.
+        let pasted = "#define J(a,b) a##b\nJ(Text,ure2D) t;\nfloat3 wall(float2 px) { return 0; }";
+        assert_eq!(check_source(pasted), Err(FormatError::Forbidden("##".into())));
+        let moved = "#line 1\nfloat3 wall(float2 px) { return 0; }";
+        assert_eq!(check_source(moved), Err(FormatError::Forbidden("#line".into())));
         assert_eq!(
             check_source("float4 main(float2 px) { return 0; }"),
             Err(FormatError::NoEntry)

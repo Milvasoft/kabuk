@@ -103,8 +103,13 @@ fn without_folders(messages: &str, name: &str) -> String {
         .join("\n")
 }
 
+/// How many resources compiled code may use: Kabuk's own constant buffer, and nothing
+/// else (no texture, no buffer, no sampler), however the source spelled them (security
+/// review KBK-CRT-07: the source's word list can be got around with the preprocessor).
+const RESOURCES: u32 = 1;
+
 /// Why compiled code is refused: the work per pixel must be bounded (at most `limit`
-/// instructions, no dynamic flow control).
+/// instructions, no dynamic flow control), and it uses no resource but Kabuk's.
 fn bounded(code: &ID3DBlob, limit: u32) -> std::result::Result<u32, String> {
     let bytes = blob_bytes(code);
     let mut out: *mut c_void = std::ptr::null_mut();
@@ -123,6 +128,12 @@ fn bounded(code: &ID3DBlob, limit: u32) -> std::result::Result<u32, String> {
     let mut d = D3D11_SHADER_DESC::default();
     // SAFETY: plain query into a struct of the right type.
     unsafe { reflector.GetDesc(&mut d) }.map_err(|e| e.to_string())?;
+    if d.BoundResources > RESOURCES || d.ConstantBuffers > RESOURCES {
+        return Err(format!(
+            "it uses {} resources and {} constant buffers; only Kabuk's own constant buffer is allowed",
+            d.BoundResources, d.ConstantBuffers
+        ));
+    }
     if d.DynamicFlowControlCount > 0 {
         return Err(format!(
             "it has {} dynamic flow control instructions (a loop that cannot be unrolled, or [loop]/[branch]); every loop needs constant bounds",
@@ -446,6 +457,22 @@ mod tests {
     #[test]
     fn the_vertex_shader_compiles() {
         assert!(compile(VERTEX_SHADER, "vs", "vs_5_0", 0).is_ok());
+    }
+
+    /// Security review KBK-CRT-07: a texture the source's word list did not catch is
+    /// still refused once compiled; Kabuk's constant buffer alone is allowed.
+    #[test]
+    fn compiled_code_uses_no_resource_but_kabuks() {
+        let m = Manifest::parse("name = \"x\"").unwrap();
+        let flags = D3DCOMPILE_OPTIMIZATION_LEVEL3 | D3DCOMPILE_AVOID_FLOW_CONTROL;
+        let plain = "float3 wall(float2 px)\n{\n    return float3(sin(time), px.x / resolution.x, 0);\n}\n";
+        let code = compile(&shader_source(&m, plain), "wall.hlsl", "ps_5_0", flags).unwrap();
+        assert!(bounded(&code, MAX_INSTRUCTIONS).is_ok());
+        let textured = "Texture2D t;\nSamplerState s;\nfloat3 wall(float2 px)\n{\n    return t.Sample(s, px / resolution).rgb;\n}\n";
+        let code = compile(&shader_source(&m, textured), "wall.hlsl", "ps_5_0", flags).unwrap();
+        assert!(bounded(&code, MAX_INSTRUCTIONS)
+            .unwrap_err()
+            .contains("only Kabuk's own constant buffer"));
     }
 
     #[test]
