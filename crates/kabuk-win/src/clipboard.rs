@@ -4,7 +4,7 @@ use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
 };
-use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Ole::CF_UNICODETEXT;
 
 use crate::sync::io_error;
@@ -56,22 +56,47 @@ pub fn set_text(text: &str) -> std::io::Result<()> {
 pub fn text() -> Option<String> {
     let _open = Open::new().ok()?;
     // SAFETY: (whole block) the handle belongs to the clipboard and is only read while
-    // locked; the text is NUL-terminated UTF-16.
+    // locked, and never past the block's size: another program may put text there
+    // without the NUL Windows does not insist on (security review KBK-CRT-03).
     unsafe {
         let h = GetClipboardData(u32::from(CF_UNICODETEXT.0)).ok()?;
         let block = HGLOBAL(h.0);
+        let units = GlobalSize(block) / std::mem::size_of::<u16>();
         let p = GlobalLock(block) as *const u16;
         if p.is_null() {
             return None;
         }
-        let mut len = 0;
-        while *p.add(len) != 0 {
-            len += 1;
-        }
-        let s = String::from_utf16_lossy(std::slice::from_raw_parts(p, len));
+        let all = std::slice::from_raw_parts(p, units);
+        let len = all.iter().position(|&c| c == 0).unwrap_or(units);
+        let s = String::from_utf16_lossy(&all[..len]);
         let _ = GlobalUnlock(block);
         Some(s)
     }
+}
+
+/// Puts `units` on the clipboard as text exactly as given, with no NUL added; only for
+/// the test of a block another program filled without one.
+#[cfg(test)]
+fn set_raw(units: &[u16]) -> std::io::Result<()> {
+    let bytes = std::mem::size_of_val(units);
+    let _open = Open::new()?;
+    // SAFETY: as in `set_text`, without the terminating NUL.
+    unsafe {
+        EmptyClipboard().map_err(io_error)?;
+        let block = GlobalAlloc(GMEM_MOVEABLE, bytes).map_err(io_error)?;
+        let dst = GlobalLock(block) as *mut u16;
+        if dst.is_null() {
+            let _ = GlobalFree(Some(block));
+            return Err(std::io::Error::other("GlobalLock failed"));
+        }
+        std::ptr::copy_nonoverlapping(units.as_ptr(), dst, units.len());
+        let _ = GlobalUnlock(block);
+        if let Err(e) = SetClipboardData(u32::from(CF_UNICODETEXT.0), Some(HANDLE(block.0))) {
+            let _ = GlobalFree(Some(block));
+            return Err(io_error(e));
+        }
+    }
+    Ok(())
 }
 
 /// Whether the clipboard holds something other than text (a picture, files), which a
@@ -107,6 +132,26 @@ mod tests {
         assert_eq!(text().as_deref(), Some("12*8 = 96 · ışık İ"));
         set_text("").unwrap();
         assert_eq!(text().as_deref(), Some(""));
+        if let Some(b) = before {
+            set_text(&b).unwrap();
+        }
+    }
+
+    /// Security review KBK-CRT-03: text without a terminating NUL is read up to the end
+    /// of its block, not past it.
+    #[test]
+    fn text_without_a_nul_stops_at_its_block() {
+        if holds_more_than_text() {
+            eprintln!("clipboard holds more than text; left alone");
+            return;
+        }
+        let before = text();
+        const UNITS: usize = 2048;
+        set_raw(&[u16::from(b'A'); UNITS]).unwrap();
+        let read = text().unwrap();
+        // GlobalAlloc may round the block up; whatever lies past the text is not 'A'.
+        assert!(read.starts_with(&"A".repeat(UNITS)), "{}", read.len());
+        assert!(read.chars().count() < UNITS + 16, "{}", read.chars().count());
         if let Some(b) = before {
             set_text(&b).unwrap();
         }
