@@ -8,6 +8,9 @@ No open decisions.
 
 ## Decided and proposed
 
+### D110 · Releases on GitHub are not signed; the Store's are — Decided (2026-12-03)
+The security review (KBK-APP-04) found the setup and the programs on GitHub without an Authenticode signature. A code signing certificate costs money every year, and Kabuk is free; the Microsoft Store's package is signed by the Store, so whoever wants a signed Kabuk installs it from there. GitHub's releases stay unsigned. Their SHA-256 is given in each release's notes and on the website beside the download (KBK-WEB-03), so a download can be checked against a second place. Rejected: an OV certificate on a hardware token, and Azure Trusted Signing (both paid).
+
 ### D109 · Cam: one pane of glass — Decided (2026-12-02)
 A twelfth look (`cam`, code `m`), asked for as a glass design. Damla already has glass capsules at the bottom, so this one is a single pane: a floating top bar with round corners and a thin light edge, clearer than Damla's glass, with a lilac accent. The pane is drawn with every background setting, in the middle of its strip (6 px on every side), with nothing behind it; a colour chosen for the bar fills it (D57). The blur is Damla's (`kabuk_win::glass`), cut to the pane. The active workspace is a lighter tile of glass, not a filled accent. The launcher and the notices are Ada's shapes on a nearly opaque surface: they come over any window and must keep their contrast.
 
