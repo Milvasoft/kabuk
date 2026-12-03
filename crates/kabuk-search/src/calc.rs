@@ -8,12 +8,32 @@
 pub const DECIMALS: i32 = 6;
 /// What a percent divides by.
 const PERCENT: f64 = 100.0;
+/// The longest text, in characters, read as a calculation. Longer text (a pasted
+/// paragraph) is never one, and parsing it would only cost time.
+const MAX_LENGTH: usize = 256;
+/// How deep signs, parentheses and roots may nest. The parser is recursive, so without a
+/// bound a pasted run of `(` or `-` would overflow the bar thread's stack.
+const MAX_DEPTH: u32 = 100;
 
 struct Parser<'a> {
     chars: std::iter::Peekable<std::str::Chars<'a>>,
+    /// How many `unary`/`atom` calls are open.
+    depth: u32,
 }
 
 impl Parser<'_> {
+    /// Runs `f` one level deeper; gives up once the text nests deeper than `MAX_DEPTH`.
+    /// Every recursive cycle of the grammar passes through `unary` or `atom`.
+    fn nested(&mut self, f: fn(&mut Self) -> Option<f64>) -> Option<f64> {
+        if self.depth >= MAX_DEPTH {
+            return None;
+        }
+        self.depth += 1;
+        let v = f(self);
+        self.depth -= 1;
+        v
+    }
+
     fn peek(&mut self) -> Option<char> {
         while self.chars.peek().is_some_and(|c| c.is_whitespace()) {
             self.chars.next();
@@ -58,6 +78,10 @@ impl Parser<'_> {
 
     /// Minus binds looser than `^`: `-2^2` is -4.
     fn unary(&mut self) -> Option<f64> {
+        self.nested(Self::signed)
+    }
+
+    fn signed(&mut self) -> Option<f64> {
         if self.eat('-') {
             return Some(-self.unary()?);
         }
@@ -83,6 +107,10 @@ impl Parser<'_> {
     }
 
     fn atom(&mut self) -> Option<f64> {
+        self.nested(Self::operand)
+    }
+
+    fn operand(&mut self) -> Option<f64> {
         if self.eat('(') {
             let v = self.expr()?;
             return self.eat(')').then_some(v);
@@ -143,6 +171,9 @@ impl Parser<'_> {
 /// The value of `query` if it is a calculation.
 pub fn evaluate(query: &str) -> Option<f64> {
     let q = query.trim();
+    if q.chars().count() > MAX_LENGTH {
+        return None;
+    }
     let has_digit = q.chars().any(|c| c.is_ascii_digit());
     // A leading minus alone ("-5") is a number, not a calculation; a percent, a root or a
     // hexadecimal number is one by itself ("15%", "sqrt(2)", "0xff").
@@ -156,6 +187,7 @@ pub fn evaluate(query: &str) -> Option<f64> {
     }
     let mut p = Parser {
         chars: q.chars().peekable(),
+        depth: 0,
     };
     let v = p.expr()?;
     if p.peek().is_some() || !v.is_finite() {
@@ -235,5 +267,28 @@ mod tests {
         assert_eq!(evaluate("sqr(4)"), None);
         assert_eq!(evaluate("0x"), None);
         assert_eq!(evaluate("sqrt(-1)"), None);
+    }
+
+    /// Security review KBK-CRT-04: pasted text nested far too deep, or far too long, gives
+    /// no result instead of overflowing the stack; ordinary nesting still works.
+    #[test]
+    fn deep_or_long_text_gives_no_result_without_overflowing() {
+        let minus = format!("1+{}1", "-".repeat(200_000));
+        assert_eq!(evaluate(&minus), None);
+        let parens = format!("1+{}1{}", "(".repeat(100_000), ")".repeat(100_000));
+        assert_eq!(evaluate(&parens), None);
+        let roots = format!("{}4+1", "√".repeat(100_000));
+        assert_eq!(evaluate(&roots), None);
+        let sqrts = format!("{}16)+1", "sqrt(".repeat(50_000));
+        assert_eq!(evaluate(&sqrts), None);
+        // Under the length limit but nested past the depth limit.
+        let shallow_enough = format!("{}1{}+1", "(".repeat(20), ")".repeat(20));
+        assert_eq!(evaluate(&shallow_enough), Some(2.0));
+        let too_deep = format!("{}1{}+1", "(".repeat(120), ")".repeat(120));
+        assert_eq!(evaluate(&too_deep), None);
+        let many_signs = format!("1+{}1", "-".repeat(150));
+        assert_eq!(evaluate(&many_signs), None);
+        let long = format!("1{}", "+1".repeat(MAX_LENGTH));
+        assert_eq!(evaluate(&long), None);
     }
 }
