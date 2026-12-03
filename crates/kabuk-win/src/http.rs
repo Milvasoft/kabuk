@@ -1,6 +1,8 @@
 //! HTTP(S) requests through WinHTTP, Windows' own client (the user's proxy settings and
 //! certificate store, no TLS library of Kabuk's): blocking, for a worker thread. Header
-//! values are never logged, as they may hold an API key.
+//! values are never logged, as they may hold an API key. Redirects are not followed, so
+//! those headers go only to the host asked, and an answer longer than [`MAX_BODY`] is an
+//! error rather than a growing buffer (security review KBK-CRT-05).
 
 use std::ffi::c_void;
 use std::time::Duration;
@@ -28,6 +30,10 @@ const HTTPS_PORT: u16 = 443;
 const HTTP_PORT: u16 = 80;
 const AGENT: &str = "Kabuk";
 const READ_CHUNK: usize = 16 * 1024;
+/// The longest answer read. Kabuk's are a release's description or a model's reply of a
+/// few kilobytes; a server on the user's network (Ollama's) could otherwise send one
+/// without end.
+pub const MAX_BODY: usize = 4 * 1024 * 1024;
 
 fn parts(url: &str) -> Option<Parts> {
     let (secure, rest) = if let Some(r) = url.strip_prefix("https://") {
@@ -114,6 +120,12 @@ pub fn send(
             std::ptr::null(),
             flags,
         ))?;
+        WinHttpSetOption(
+            Some(request.0),
+            WINHTTP_OPTION_REDIRECT_POLICY,
+            Some(&WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes()),
+        )
+        .map_err(io)?;
         let lines: String = headers.iter().map(|(n, v)| format!("{n}: {v}\r\n")).collect();
         let mut wide: Vec<u16> = lines.encode_utf16().collect();
         if !wide.is_empty() {
@@ -158,6 +170,12 @@ pub fn send(
             if read == 0 {
                 break;
             }
+            if out.len() + read as usize > MAX_BODY {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "answer longer than Kabuk reads",
+                ));
+            }
             out.extend_from_slice(&chunk[..read as usize]);
         }
         Ok(Response {
@@ -194,6 +212,11 @@ mod tests {
 
     /// Answers one request with `status` and `body`; returns what it received.
     fn serve(status: u16, body: &'static str) -> (u16, std::thread::JoinHandle<String>) {
+        serve_with(status, String::new(), body.to_string())
+    }
+
+    /// As `serve`, with `extra` header lines.
+    fn serve_with(status: u16, extra: String, body: String) -> (u16, std::thread::JoinHandle<String>) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let h = std::thread::spawn(move || {
@@ -217,10 +240,12 @@ mod tests {
             let mut s = stream;
             write!(
                 s,
-                "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status} X\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
             )
             .unwrap();
+            // The client may stop reading a body it will not take.
+            let _ = s.write_all(body.as_bytes());
             head + &String::from_utf8(b).unwrap()
         });
         (port, h)
@@ -261,6 +286,40 @@ mod tests {
         .unwrap();
         assert_eq!((r.status, r.body.as_str()), (404, "nope"));
         assert!(got.join().unwrap().starts_with("GET /api/tags"));
+    }
+
+    /// Security review KBK-CRT-05: a redirect is not followed (the request's headers,
+    /// an API key among them, would go to the other host); its status comes back.
+    #[test]
+    fn a_redirect_is_not_followed() {
+        let elsewhere = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let to = elsewhere.local_addr().unwrap().port();
+        elsewhere.set_nonblocking(true).unwrap();
+        let (port, got) = serve_with(302, format!("Location: http://127.0.0.1:{to}/\r\n"), String::new());
+        let headers = vec![("x-api-key".to_string(), "secret".to_string())];
+        let r = send(
+            &format!("http://127.0.0.1:{port}/"),
+            &headers,
+            None,
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        assert_eq!(r.status, 302);
+        got.join().unwrap();
+        assert!(elsewhere.accept().is_err(), "the other host was asked");
+    }
+
+    /// Security review KBK-CRT-05: an answer longer than Kabuk reads is an error.
+    #[test]
+    fn an_endless_answer_is_cut_off() {
+        let (port, got) = serve_with(200, String::new(), "x".repeat(MAX_BODY + READ_CHUNK));
+        let e = send(&format!("http://127.0.0.1:{port}/"), &[], None, Duration::from_secs(10)).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::InvalidData);
+        got.join().unwrap();
+        let (port, got) = serve_with(200, String::new(), "y".repeat(MAX_BODY));
+        let r = send(&format!("http://127.0.0.1:{port}/"), &[], None, Duration::from_secs(10)).unwrap();
+        assert_eq!(r.body.len(), MAX_BODY, "just as long is read");
+        got.join().unwrap();
     }
 
     #[test]
