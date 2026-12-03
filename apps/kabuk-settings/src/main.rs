@@ -48,6 +48,7 @@ fn main() {
         outbox,
         creator: create::Creator::default(),
         capture: std::sync::Mutex::new(None),
+        test_input: false,
     };
     let i18n = kabuk_win::system::i18n(Some(&bridge.state_config()));
     let data = paths.state_dir.join("webview");

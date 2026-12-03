@@ -111,6 +111,12 @@ pub struct Bridge {
     pub creator: crate::create::Creator,
     /// The shortcut recorder's hold on the keys while it waits.
     pub capture: std::sync::Mutex<Option<kabuk_win::keyhook::Capture>>,
+    /// Whether messages may carry what a test gives in place of Windows' file dialog or
+    /// the running shell's answer (`"path"`, `"windows"`): only in the tests and the page
+    /// test's stdio bridge, never in the app (security review KBK-APP-01). The page never
+    /// sends these; read from any message, they would let it read or write any file, a
+    /// share's too, or save a layout profile that starts programs of its choosing.
+    pub test_input: bool,
 }
 
 fn mode_choice(m: Mode) -> ModeChoice {
@@ -180,6 +186,15 @@ fn look_state(cfg: &Config) -> Vec<(&'static str, Value)> {
 }
 
 impl Bridge {
+    /// `m`'s `key`, when this bridge takes test input ([`Bridge::test_input`]).
+    fn test_given<'a>(&self, m: &'a Value, key: &str) -> Option<&'a Value> {
+        if self.test_input {
+            m.get(key)
+        } else {
+            None
+        }
+    }
+
     fn read(&self) -> String {
         std::fs::read_to_string(&self.config_file).unwrap_or_default()
     }
@@ -219,7 +234,7 @@ impl Bridge {
             }
             "info" => self.info(),
             "windows" => {
-                let windows = m.get("windows").cloned().unwrap_or_else(desktop_windows);
+                let windows = self.test_given(&m, "windows").cloned().unwrap_or_else(desktop_windows);
                 json!({ "op": "windows", "windows": open_windows(&windows) })
             }
             "preview-saver" => self.preview_saver(),
@@ -249,10 +264,13 @@ impl Bridge {
                 self.arrange_app_grid(|a| a.show(open))
             }
             "app-grid-reset" => self.arrange_app_grid(Arrangement::reset_order),
-            "theme-export" => self.export_theme(m.get("path").and_then(Value::as_str)),
+            "theme-export" => self.export_theme(self.test_given(&m, "path").and_then(Value::as_str)),
             "profile-save" => {
                 let name = m.get("name").and_then(Value::as_str)?;
-                let windows = m.get("windows").cloned().or_else(|| self.ask(&["query", "windows"]));
+                let windows = self
+                    .test_given(&m, "windows")
+                    .cloned()
+                    .or_else(|| self.ask(&["query", "windows"]));
                 self.save_profile(name, windows.as_ref())
             }
             "profile-open" => {
@@ -278,10 +296,10 @@ impl Bridge {
                 };
                 json!({ "op": "desktop", "done": done })
             }
-            "theme-import" => self.import_theme(m.get("path").and_then(Value::as_str)),
-            "settings-export" => self.export_settings(m.get("path").and_then(Value::as_str)),
+            "theme-import" => self.import_theme(self.test_given(&m, "path").and_then(Value::as_str)),
+            "settings-export" => self.export_settings(self.test_given(&m, "path").and_then(Value::as_str)),
             "settings-import" => self.import_settings(
-                m.get("path").and_then(Value::as_str),
+                self.test_given(&m, "path").and_then(Value::as_str),
                 m.get("backup").and_then(Value::as_bool).unwrap_or(false),
             ),
             "settings-reset" => self.reset_settings(),
@@ -1010,11 +1028,27 @@ mod tests {
             outbox: std::sync::Arc::new(|_| {}),
             creator: crate::create::Creator::default(),
             capture: std::sync::Mutex::new(None),
+            test_input: true,
         }
     }
 
     fn reply(b: &Bridge, m: Value) -> Value {
         serde_json::from_str(&b.handle(&m.to_string()).expect("a reply")).unwrap()
+    }
+
+    /// Security review KBK-APP-01: the app's bridge reads no path and no windows from a
+    /// message; only a test's does. (Without them the app asks Windows' file dialog or
+    /// the shell, which a test cannot answer, so the switch is checked directly.)
+    #[test]
+    fn only_a_tests_bridge_takes_paths_and_windows_from_a_message() {
+        let dir = tempfile::tempdir().unwrap();
+        let m = json!({"op": "settings-import", "path": r"\\host\share\x.toml", "windows": []});
+        let mut b = bridge(&dir, None);
+        assert!(b.test_given(&m, "path").is_some());
+        assert!(b.test_given(&m, "windows").is_some());
+        b.test_input = false;
+        assert_eq!(b.test_given(&m, "path"), None);
+        assert_eq!(b.test_given(&m, "windows"), None);
     }
 
     /// D41: every style and every colour has its previews, drawn in the pick in use.

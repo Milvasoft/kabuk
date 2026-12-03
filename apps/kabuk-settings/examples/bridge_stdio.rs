@@ -76,6 +76,7 @@ fn main() -> std::io::Result<()> {
         outbox: std::sync::Arc::new(move |text: String| write(&text)),
         creator: create::Creator::default(),
         capture: std::sync::Mutex::new(None),
+        test_input: true,
     };
     let stdin = std::io::stdin();
     for line in stdin.lock().lines() {
