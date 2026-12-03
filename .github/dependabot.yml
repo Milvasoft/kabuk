@@ -1,0 +1,7 @@
+# Proposes newer versions of the CI actions, which are pinned to a commit.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
