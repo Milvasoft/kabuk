@@ -3,6 +3,7 @@
 
 pub mod edit;
 mod error;
+pub mod runs;
 mod schema;
 pub mod shortcut;
 mod validate;

@@ -47,7 +47,12 @@
 //!   as Kabuk reads `kabuk.toml`; one it refuses is not taken:
 //!   `{"op":"settings","done":"refused","path":…,"problems":[…]}`; one it takes replaces
 //!   `kabuk.toml`, kept first as `kabuk.toml.bak`, and a fresh `state` comes with
-//!   `"settings_done":{"done":"imported","backup":…}`. `"backup":true` reads that backup
+//!   `"settings_done":{"done":"imported","backup":…}`. A file that would start programs the
+//!   settings in use do not (the drop-down terminal's command, saved desktops' and layout
+//!   profiles' programs) is first answered `{"op":"settings","done":"confirm","path":…,
+//!   "runs":[…]}` and kept; `{"op":"settings-import-confirm"}` takes it, and
+//!   `{"op":"settings-import-cancel"}` drops it (security review KBK-CRT-08).
+//!   `"backup":true` reads that backup
 //!   instead (`"done":"undone"`), which brings back the settings before the last import
 //!   or reset. Otherwise `{"op":"settings","done":"cancelled"}` or
 //!   `{"op":"settings","done":"failed","reason":…}` (why a file could not be read or
@@ -117,6 +122,9 @@ pub struct Bridge {
     /// sends these; read from any message, they would let it read or write any file, a
     /// share's too, or save a layout profile that starts programs of its choosing.
     pub test_input: bool,
+    /// A settings file waiting for the user's yes: it would start programs the settings
+    /// in use do not ([`kabuk_core::config::runs`]).
+    pub pending_import: std::sync::Mutex<Option<String>>,
 }
 
 fn mode_choice(m: Mode) -> ModeChoice {
@@ -302,6 +310,11 @@ impl Bridge {
                 self.test_given(&m, "path").and_then(Value::as_str),
                 m.get("backup").and_then(Value::as_bool).unwrap_or(false),
             ),
+            "settings-import-confirm" => self.confirm_import(),
+            "settings-import-cancel" => {
+                self.take_pending_import();
+                json!({ "op": "settings", "done": "cancelled" })
+            }
             "settings-reset" => self.reset_settings(),
             "capture-keys" => self.capture_keys(m.get("on").and_then(Value::as_bool).unwrap_or(false)),
             "pick" => {
@@ -577,7 +590,42 @@ impl Bridge {
                 "problems": problems,
             });
         }
+        // Kabuk's own backup holds the user's settings; a file from elsewhere is asked
+        // about when it would start programs the settings in use do not.
+        let runs = if backup {
+            Vec::new()
+        } else {
+            let imported = config::parse(&text).map(|l| l.config).unwrap_or_default();
+            config::runs::new_runs(&self.config(), &imported)
+        };
+        if !runs.is_empty() {
+            tracing::info!(path = %source.display(), runs = runs.len(), "settings file starts programs; asking");
+            if let Ok(mut p) = self.pending_import.lock() {
+                *p = Some(text);
+            }
+            let runs: Vec<String> = runs.iter().map(|r| describe_run(r, &i18n)).collect();
+            return json!({
+                "op": "settings",
+                "done": "confirm",
+                "path": source.display().to_string(),
+                "runs": runs,
+            });
+        }
         self.replace_settings(&text, if backup { "undone" } else { "imported" }, &i18n)
+    }
+
+    fn take_pending_import(&self) -> Option<String> {
+        self.pending_import.lock().ok().and_then(|mut p| p.take())
+    }
+
+    /// The settings file the user said yes to; nothing when none waits.
+    fn confirm_import(&self) -> Value {
+        let Some(text) = self.take_pending_import() else {
+            return json!({ "op": "settings", "done": "cancelled" });
+        };
+        let i18n = kabuk_win::system::i18n(Some(&self.config()));
+        tracing::info!("settings file with programs taken after asking");
+        self.replace_settings(&text, "imported", &i18n)
     }
 
     /// Every setting back to its default, shortcuts and window rules too (PLAN M19 U20).
@@ -979,6 +1027,27 @@ fn io_reason(e: &std::io::Error, i18n: &kabuk_i18n::I18n) -> String {
 const SETTINGS_PATTERNS: &str = "*.toml";
 const SETTINGS_EXTENSION: &str = "toml";
 const SETTINGS_NAME: &str = "kabuk";
+/// One program a settings file would start, as the confirmation lists it.
+fn describe_run(r: &config::runs::Run, i18n: &kabuk_i18n::I18n) -> String {
+    use config::runs::Source;
+    let line = match &r.source {
+        Source::Dropdown => i18n.tr_args("set-file-run-dropdown", &[("value", r.command.clone().into())]),
+        Source::Desktop(name) => i18n.tr_args(
+            "set-file-run-desktop",
+            &[("name", name.clone().into()), ("value", r.command.clone().into())],
+        ),
+        Source::Profile(name) => i18n.tr_args(
+            "set-file-run-profile",
+            &[("name", name.clone().into()), ("value", r.command.clone().into())],
+        ),
+    };
+    if r.elevated {
+        i18n.tr_args("set-file-run-elevated", &[("value", line.into())])
+    } else {
+        line
+    }
+}
+
 /// What an import or reset adds to `kabuk.toml`'s name for its backup.
 const BACKUP_SUFFIX: &str = ".bak";
 
@@ -1029,6 +1098,7 @@ mod tests {
             creator: crate::create::Creator::default(),
             capture: std::sync::Mutex::new(None),
             test_input: true,
+            pending_import: std::sync::Mutex::new(None),
         }
     }
 
@@ -1591,6 +1661,59 @@ command = \"evil.exe\"
             .strip_prefix("The theme file could not be saved: ")
             .unwrap_or_default();
         assert!(r["done"] == "failed" && !said.is_empty(), "{r}");
+    }
+
+    /// Security review KBK-CRT-08: a settings file that would start programs the
+    /// settings in use do not is listed and waits for a yes; no leaves kabuk.toml as it
+    /// was, yes takes the file; one that starts only what the user already starts, and
+    /// Kabuk's own backup, are taken at once.
+    #[test]
+    fn a_file_that_starts_programs_is_asked_about() {
+        let dir = tempfile::tempdir().unwrap();
+        let mine = "schema = 1\n[language]\nlanguage = \"en\"\n[dropdown]\ncommand = \"wt.exe\"\n";
+        let b = bridge(&dir, Some(mine));
+        let file = dir.path().join("theirs.toml");
+        let theirs = "schema = 1\n[language]\nlanguage = \"en\"\n[dropdown]\ncommand = \"calc.exe\"\n\
+                      [[desktop]]\nname = \"Work\"\n[[desktop.window]]\nopen = \"tool.exe\"\nargs = \"--go\"\nelevated = true\nmonitor = 1\nworkspace = 1\n";
+        std::fs::write(&file, theirs).unwrap();
+        let import = json!({ "op": "settings-import", "path": file.display().to_string() });
+
+        let asked = reply(&b, import.clone());
+        assert_eq!(asked["done"], "confirm", "{asked}");
+        assert_eq!(
+            asked["runs"],
+            json!([
+                "Drop-down terminal: calc.exe",
+                "Desktop “Work”: tool.exe --go (as administrator)"
+            ])
+        );
+        assert_eq!(
+            std::fs::read_to_string(&b.config_file).unwrap(),
+            mine,
+            "nothing taken yet"
+        );
+        let no = reply(&b, json!({ "op": "settings-import-cancel" }));
+        assert_eq!(no["done"], "cancelled");
+        assert_eq!(std::fs::read_to_string(&b.config_file).unwrap(), mine);
+        assert_eq!(
+            reply(&b, json!({ "op": "settings-import-confirm" }))["done"],
+            "cancelled",
+            "nothing waits"
+        );
+
+        reply(&b, import);
+        let yes = reply(&b, json!({ "op": "settings-import-confirm" }));
+        assert_eq!(yes["settings_done"]["done"], "imported", "{yes}");
+        assert_eq!(std::fs::read_to_string(&b.config_file).unwrap(), theirs);
+
+        // The same programs again, or the backup: no question.
+        let again = reply(
+            &b,
+            json!({ "op": "settings-import", "path": file.display().to_string() }),
+        );
+        assert_eq!(again["settings_done"]["done"], "imported", "{again}");
+        let undone = reply(&b, json!({ "op": "settings-import", "backup": true }));
+        assert_eq!(undone["settings_done"]["done"], "undone", "{undone}");
     }
 
     /// PLAN M19 U20: every setting goes out to a file as it is, comments too; a saved file

@@ -848,6 +848,9 @@
     const alert = (text, list = "") => `<div class="note" role="alert" style="color:var(--err-fg)" data-file-said>${escapeHtml(text)}${list}</div>`;
     const said = !m ? ""
       : m.problems ? alert(tv("setFileRefused", m.path), `<ul>${m.problems.map((p) => `<li>${escapeHtml(p)}</li>`).join("")}</ul>`)
+      : m.runs ? `<div class="note" role="alertdialog" aria-labelledby="import-runs-q" data-import-confirm>
+        <b id="import-runs-q">${escapeHtml(tv("setFileRuns", m.path))}</b><ul>${m.runs.map((r) => `<li>${escapeHtml(r)}</li>`).join("")}</ul>
+        <div style="display:flex;gap:8px"><button class="set-btn" type="button" data-import-yes>${t("setFileRunsYes")}</button><button class="set-btn ghost" type="button" data-import-no>${t("setCancel")}</button></div></div>`
       : m.failed ? alert(m.text)
       : `<div class="note" role="status" data-file-said>${escapeHtml(m.text)}${m.undo ? ` <button type="button" class="linkish" data-settings-undo>${t("setFileUndo")}</button>` : ""}</div>`;
     const confirm = ui.confirmReset ? `<div class="note" role="alertdialog" aria-labelledby="reset-all-q" aria-describedby="reset-all-d" data-reset-confirm>
@@ -1060,6 +1063,9 @@
     if ((el = on("[data-theme-file]"))) { ui.themeMsg = ""; post({ op: "theme-" + el.dataset.themeFile }); return; }
     // The settings file (PLAN M19 U20); "Reset all" asks first.
     if ((el = on("[data-settings-file]"))) { ui.fileMsg = null; render(); post({ op: "settings-" + el.dataset.settingsFile }); return; }
+    // A settings file that starts programs, asked about (security review KBK-CRT-08).
+    if (on("[data-import-yes]")) { ui.fileMsg = null; render(); post({ op: "settings-import-confirm" }); return; }
+    if (on("[data-import-no]")) { ui.fileMsg = null; render(); post({ op: "settings-import-cancel" }); return; }
     if (on("[data-settings-undo]")) { ui.fileMsg = null; post({ op: "settings-import", backup: true }); return; }
     if (on("[data-reset-all]")) { ui.confirmReset = true; ui.fileMsg = null; render(); document.querySelector("[data-reset-all-no]")?.focus(); return; }
     if (on("[data-reset-all-no]")) { ui.confirmReset = false; render(); document.querySelector("[data-reset-all]")?.focus(); return; }
@@ -1267,8 +1273,11 @@
         ui.fileMsg = m.done === "exported" ? { text: tv("setFileExported", m.path) }
           : m.done === "failed" ? { text: m.reason, failed: true }
           : m.done === "refused" ? { path: m.path, problems: m.problems }
+          : m.done === "confirm" ? { path: m.path, runs: m.runs }
           : null;
         render();
+        // Asked about a file that starts programs: No has the focus, as Reset all's Cancel.
+        if (ui.fileMsg?.runs) document.querySelector("[data-import-no]")?.focus();
         break;
       case "theme":
         // A file that could not be read or written says why (PLAN M19 U20).

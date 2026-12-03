@@ -741,6 +741,20 @@ async function main() {
   check(toml() === other && fs.readFileSync(backup, "utf8") === kept && (await fileSaid()).includes(backup) && (await page.locator("[data-settings-undo]").count()) === 1, `settings: imported, the earlier file kept (${await fileSaid()})`);
   await page.click("[data-settings-undo]"); await settled();
   check(toml() === kept && fs.readFileSync(backup, "utf8") === other, "settings: the earlier ones brought back");
+  // Security review KBK-CRT-08: a file that starts programs is listed and asked about.
+  const runner = "schema = 1\n[language]\nlanguage = \"tr\"\n[dropdown]\ncommand = \"calc.exe\"\n";
+  fs.writeFileSync(path.join(dir, "runner.toml"), runner);
+  await toRust({ op: "settings-import", path: path.join(dir, "runner.toml") });
+  const asked = await page.locator("[data-import-confirm][role=alertdialog]").innerText().catch(() => "");
+  check(toml() === kept && asked.includes("runner.toml") && asked.includes("Açılır terminal: calc.exe") && (await page.evaluate(() => document.activeElement.hasAttribute("data-import-no"))), `settings: a file that starts programs is asked about (${asked.replace(/\n/g, " ")})`);
+  if (shots) await page.screenshot({ path: path.join(shots, "about-import-runs.png") });
+  await page.click("[data-import-no]"); await settled();
+  check(toml() === kept && (await page.locator("[data-import-confirm]").count()) === 0, "settings: No takes nothing");
+  await toRust({ op: "settings-import", path: path.join(dir, "runner.toml") });
+  await page.click("[data-import-yes]"); await settled();
+  check(toml() === runner && (await page.locator("[data-settings-undo]").count()) === 1, "settings: Yes takes the file");
+  await page.click("[data-settings-undo]"); await settled();
+  check(toml() === kept, "settings: and it can be undone");
   await page.click("[data-reset-all]"); await settled();
   const question = await page.locator("[data-reset-confirm][role=alertdialog]").innerText().catch(() => "");
   check(question.includes("kabuk.toml.bak") && question.includes("Düzen profillerin kalır") && toml() === kept && (await page.evaluate(() => document.activeElement.hasAttribute("data-reset-all-no"))), `reset all: asks first, says what is kept (${question.replace(/\n/g, " ")})`);

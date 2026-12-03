@@ -77,6 +77,7 @@ fn main() -> std::io::Result<()> {
         creator: create::Creator::default(),
         capture: std::sync::Mutex::new(None),
         test_input: true,
+        pending_import: std::sync::Mutex::new(None),
     };
     let stdin = std::io::stdin();
     for line in stdin.lock().lines() {
