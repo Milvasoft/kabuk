@@ -43,6 +43,7 @@ pub fn main(options: Run) -> i32 {
     ) else {
         return exit::STARTUP_FAILED;
     };
+    kabuk_win::system::settle_process();
     kabuk_core::logging::init(&paths.log_dir(), "kabuk");
     kabuk_core::logging::log_panics();
     tracing::info!(

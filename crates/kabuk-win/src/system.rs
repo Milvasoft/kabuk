@@ -29,6 +29,39 @@ pub fn com_init() {
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
 }
 
+/// Windows' own program folder (`C:\Windows\System32`).
+pub fn system_dir() -> std::path::PathBuf {
+    use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
+    let mut buf = [0u16; MAX_FOLDER];
+    // SAFETY: a buffer of the length passed.
+    let n = unsafe { GetSystemDirectoryW(Some(&mut buf)) } as usize;
+    if n == 0 || n >= buf.len() {
+        let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+        return std::path::Path::new(&windows).join("System32");
+    }
+    std::path::PathBuf::from(String::from_utf16_lossy(&buf[..n]))
+}
+
+/// The longest folder name `system_dir` reads.
+const MAX_FOLDER: usize = 512;
+
+/// Settles a long-running program before it starts anything (security review
+/// KBK-APP-02/03): libraries load only from Windows' and the program's own folders, and
+/// the current folder becomes Windows' own, which nobody but an administrator writes. A
+/// program started from the Downloads folder or a terminal no longer looks there for a
+/// library, nor do the programs it starts by a bare name (`wt.exe`, a user's command).
+/// Paths given on the command line are made absolute first ([`kabuk_core::paths`]).
+pub fn settle_process() {
+    use windows::Win32::System::LibraryLoader::{SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS};
+    // SAFETY: plain call with a documented flag.
+    if let Err(e) = unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS) } {
+        tracing::warn!(error = %e, "library folders not narrowed");
+    }
+    if let Err(e) = std::env::set_current_dir(system_dir()) {
+        tracing::warn!(error = %e, "current folder not changed");
+    }
+}
+
 /// COM for a worker thread that only waits on WinRT calls (multi-threaded apartment).
 pub fn com_init_mta() {
     use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
@@ -377,6 +410,14 @@ mod tests {
     //! Edge cases: the language tag looks like a BCP-47 tag; the process steps back for a
     //! game and comes back.
     use super::*;
+
+    /// Security review KBK-APP-02: Windows' own folder is found and holds its programs.
+    #[test]
+    fn the_system_folder_holds_windows_programs() {
+        let dir = system_dir();
+        assert!(dir.join("notepad.exe").is_file(), "{}", dir.display());
+        assert!(dir.join("taskmgr.exe").is_file(), "{}", dir.display());
+    }
 
     /// M19 P3: a window that does not answer (here one whose thread sleeps) does not hold
     /// up a setting's announcement.

@@ -47,6 +47,15 @@ fn run() -> i32 {
     ) else {
         return exit::STARTUP_FAILED;
     };
+    // The shell it starts gets the paths as resolved: relative ones would point elsewhere
+    // once this program has moved to Windows' folder.
+    if options.common.config.is_some() {
+        options.common.config = Some(paths.config_file.clone());
+    }
+    if options.common.state_dir.is_some() {
+        options.common.state_dir = Some(paths.state_dir.clone());
+    }
+    kabuk_win::system::settle_process();
     kabuk_core::logging::init(&paths.log_dir(), "watchdog");
     kabuk_core::logging::log_panics();
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "watchdog starting");

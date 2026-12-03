@@ -34,6 +34,7 @@ fn main() {
         open.focus();
         return;
     }
+    kabuk_win::system::settle_process();
     kabuk_core::logging::init(&paths.log_dir(), "settings");
     kabuk_win::system::com_init();
     let poster = kabuk_win::webview::Poster::default();

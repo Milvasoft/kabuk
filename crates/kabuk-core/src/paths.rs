@@ -16,18 +16,20 @@ pub struct Paths {
 
 impl Paths {
     /// Resolves the defaults from environment variables (`env` is `std::env::var` in
-    /// production), then applies command-line overrides.
+    /// production), then applies command-line overrides, made absolute against the
+    /// current folder: a long-running program then moves to Windows' own folder
+    /// (`kabuk_win::system::settle_process`).
     pub fn resolve(
         env: impl Fn(&str) -> Option<String>,
         config_override: Option<PathBuf>,
         state_dir_override: Option<PathBuf>,
     ) -> Option<Paths> {
         let config_file = match config_override {
-            Some(p) => p,
+            Some(p) => absolute(p),
             None => PathBuf::from(env("APPDATA")?).join(APP_DIR).join(CONFIG_FILE_NAME),
         };
         let state_dir = match state_dir_override {
-            Some(p) => p,
+            Some(p) => absolute(p),
             None => PathBuf::from(env("LOCALAPPDATA")?).join(APP_DIR),
         };
         Some(Paths { config_file, state_dir })
@@ -40,6 +42,11 @@ impl Paths {
     pub fn log_dir(&self) -> PathBuf {
         self.state_dir.join(LOG_DIR_NAME)
     }
+}
+
+/// `p` against the current folder; as given when it cannot be (an empty path).
+fn absolute(p: PathBuf) -> PathBuf {
+    std::path::absolute(&p).unwrap_or(p)
 }
 
 /// Replaces `%NAME%` references with `lookup(NAME)`, as Windows does in folder settings
@@ -97,6 +104,15 @@ mod tests {
         let p = Paths::resolve(env, Some("D:\\c.toml".into()), Some("D:\\s".into())).unwrap();
         assert_eq!(p.config_file, PathBuf::from("D:\\c.toml"));
         assert_eq!(p.state_dir, PathBuf::from("D:\\s"));
+    }
+
+    /// A relative override names the same place after the program changes folder.
+    #[test]
+    fn relative_overrides_are_made_absolute() {
+        let p = Paths::resolve(env, Some("c.toml".into()), Some("s".into())).unwrap();
+        let here = std::env::current_dir().unwrap();
+        assert_eq!(p.config_file, here.join("c.toml"));
+        assert_eq!(p.state_dir, here.join("s"));
     }
 
     #[test]
