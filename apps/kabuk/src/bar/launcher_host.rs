@@ -582,7 +582,8 @@ impl Shared {
     }
 
     pub(super) fn run_launcher_target(&mut self, target: Target) {
-        tracing::info!(target = ?target, "launcher ran");
+        tracing::info!(kind = target.kind(), "launcher ran");
+        tracing::debug!(target = ?target, "launcher target");
         self.remember_run(&target);
         match target {
             Target::Shell(t) => {

@@ -125,7 +125,8 @@ impl Shared {
         } else {
             shown.window().show();
         }
-        tracing::info!(title = %card.title, cover = card.cover.is_some(), "media card opened");
+        tracing::info!(cover = card.cover.is_some(), "media card opened");
+        tracing::debug!(title = %card.title, "media card title");
         self.media_card = Some(MediaCard {
             shown,
             layout,

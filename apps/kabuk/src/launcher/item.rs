@@ -102,6 +102,19 @@ pub enum Target {
 }
 
 impl Target {
+    /// What kind of target it is, for the log: the path, address or name itself is the
+    /// user's own and stays out of it below the debug level (security review KBK-APP-06).
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Target::Shell(_) => "shell",
+            Target::Window(_) => "window",
+            Target::Command(_) => "command",
+            Target::Copy(_) => "copy",
+            Target::Profile(_) => "profile",
+            Target::SavedDesktop(_) => "saved desktop",
+        }
+    }
+
     /// How a run of it is remembered among the launcher's recent ones (`None`: windows
     /// and calculations come and go).
     pub fn memory(&self) -> Option<String> {
@@ -187,6 +200,15 @@ mod tests {
 
     fn app(name: &str) -> Item {
         Item::new(name, "", Kind::App, Target::Shell(format!("shell:{name}")))
+    }
+
+    /// Security review KBK-APP-06: the log's kind of a target holds nothing of it.
+    #[test]
+    fn a_targets_kind_tells_nothing_of_it() {
+        let t = Target::Shell("https://example.com/private?q=1".into());
+        assert_eq!(t.kind(), "shell");
+        assert_eq!(Target::Profile("Work".into()).kind(), "profile");
+        assert_eq!(Target::Copy("42".into()).kind(), "copy");
     }
 
     #[test]
