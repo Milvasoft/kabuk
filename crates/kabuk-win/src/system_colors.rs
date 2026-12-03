@@ -129,12 +129,33 @@ fn read(v: &RegistryValue) -> Option<RegistryData> {
     }
 }
 
+/// The values of `values` this layer records ([`VALUES`]); any other is left out with a
+/// warning. They come from the state file, and a value written there by anything else
+/// must not make Kabuk write elsewhere in the registry (security review KBK-CRT-06).
+fn recorded(values: &[RegistryValue]) -> Vec<&RegistryValue> {
+    values
+        .iter()
+        .filter(|v| {
+            let known = VALUES
+                .iter()
+                .any(|(key, name, _)| v.key.eq_ignore_ascii_case(key) && v.name.eq_ignore_ascii_case(name));
+            if !known {
+                tracing::warn!(key = %v.key, name = %v.name, "registry value not Kabuk's; not restored");
+            }
+            known
+        })
+        .collect()
+}
+
 /// Puts back what [`current`] read: every value, even when one fails (the first failure
 /// is returned); the DWM's words after Windows was told, again while its late copy can
-/// still land (this waits up to [`DWM_SETTLE`]).
+/// still land (this waits up to [`DWM_SETTLE`]). Only the values Kabuk records are
+/// written.
 pub fn restore(values: &[RegistryValue]) -> std::io::Result<()> {
     let mut first = None;
-    let (dwm, others): (Vec<&RegistryValue>, Vec<&RegistryValue>) = values.iter().partition(|v| v.key == DWM);
+    let (dwm, others): (Vec<&RegistryValue>, Vec<&RegistryValue>) = recorded(values)
+        .into_iter()
+        .partition(|v| v.key.eq_ignore_ascii_case(DWM));
     for v in &others {
         if let Err(e) = write(v) {
             first.get_or_insert(e);
@@ -156,4 +177,34 @@ pub fn restore(values: &[RegistryValue]) -> std::io::Result<()> {
         std::thread::sleep(DWM_LOOK);
     }
     first.map_or(Ok(()), Err)
+}
+
+#[cfg(test)]
+mod tests {
+    //! Edge cases: every value the layer records is restored, in any letter case; a value
+    //! under another key, or another name under a recorded key, is not.
+    use super::*;
+
+    fn value(key: &str, name: &str) -> RegistryValue {
+        RegistryValue {
+            key: key.to_string(),
+            name: name.to_string(),
+            data: Some(RegistryData::Dword(1)),
+        }
+    }
+
+    /// Security review KBK-CRT-06.
+    #[test]
+    fn only_the_recorded_values_are_restored() {
+        let ours: Vec<RegistryValue> = VALUES.iter().map(|(k, n, _)| value(k, n)).collect();
+        assert_eq!(recorded(&ours).len(), VALUES.len());
+        let upper = [value(&DWM.to_uppercase(), COLORIZATION)];
+        assert_eq!(recorded(&upper).len(), 1);
+        let foreign = [
+            value(r"Software\Microsoft\Windows\CurrentVersion\Run", "x"),
+            value(DWM, "Composition"),
+            value("", APPS_LIGHT),
+        ];
+        assert!(recorded(&foreign).is_empty());
+    }
 }
