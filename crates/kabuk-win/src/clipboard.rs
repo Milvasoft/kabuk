@@ -160,8 +160,9 @@ mod tests {
         const UNITS: usize = 2048;
         set_raw(&[u16::from(b'A'); UNITS]).unwrap();
         let read = text().unwrap();
-        // GlobalAlloc may round the block up; whatever lies past the text is not 'A'.
-        assert!(read.starts_with(&"A".repeat(UNITS)), "{}", read.len());
+        // GlobalAlloc may round the block up; whatever lies past the text is not 'A'. Some
+        // Windows (Windows Server on CI) end the text themselves in its last unit.
+        assert!(read.starts_with(&"A".repeat(UNITS - 1)), "{}", read.len());
         assert!(read.chars().count() < UNITS + 16, "{}", read.chars().count());
         if let Some(b) = before {
             set_text(&b).unwrap();
