@@ -151,8 +151,9 @@ pub fn main(options: Run) -> i32 {
         match HotKey::register(&window, EMERGENCY_HOTKEY_ID, EMERGENCY_CHORD) {
             Ok(h) => Some(h),
             Err(e) => {
-                // Normal under the watchdog, which owns the hotkey.
-                tracing::info!(error = %e, "emergency hotkey not registered here");
+                // Normal under the watchdog, which registers the hotkey first and handles
+                // it; only a shell started on its own would be left without it.
+                tracing::info!(error = %e, "emergency hotkey held already (the watchdog's when it started this shell)");
                 None
             }
         }
