@@ -116,13 +116,23 @@ const TEXT_FORMATS: i32 = 4;
 
 #[cfg(test)]
 mod tests {
-    //! Edge cases: Turkish letters and an empty string go through unchanged. The user's
+    //! Edge cases: Turkish letters and an empty string go through unchanged; the tests
+    //! take turns at the clipboard. The user's
     //! clipboard text is put back afterwards; when it holds a picture or files, which
     //! could not be put back, the test leaves it alone and says so.
     use super::*;
 
+    /// The clipboard is one for the whole desktop: its tests take turns, or one would put
+    /// its text there while the other reads.
+    static CLIPBOARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn turn() -> std::sync::MutexGuard<'static, ()> {
+        CLIPBOARD.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     #[test]
     fn text_goes_in_and_comes_back() {
+        let _turn = turn();
         if holds_more_than_text() {
             eprintln!("clipboard holds more than text; left alone");
             return;
@@ -141,6 +151,7 @@ mod tests {
     /// of its block, not past it.
     #[test]
     fn text_without_a_nul_stops_at_its_block() {
+        let _turn = turn();
         if holds_more_than_text() {
             eprintln!("clipboard holds more than text; left alone");
             return;
