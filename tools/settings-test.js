@@ -98,7 +98,7 @@ async function main() {
   const pluginCatalog = path.join(dir, "plugins.json");
   fs.writeFileSync(pluginCatalog, JSON.stringify({ plugins: [{
     id: "files", name: { tr: "Dosya yöneticisi", en: "File manager" }, description: { tr: "Sekmeler ve önizlemeler" },
-    version: "1.2.1", license: "MIT", source: "https://github.com/Milvasoft/rustyfiles", exe: "rustyfiles.exe", theme: true,
+    version: "1.2.1", license: "MIT", source: "https://github.com/Milvasoft/rustyfiles", exe: "rustyfiles.exe", theme: true, default_folders: true,
     files: { x64: { url: "https://github.com/Milvasoft/rustyfiles/releases/download/x/y.zip", sha256: "0".repeat(64), size: 10 } },
   }] }));
   process.env.KABUK_PLUGINS_CATALOG = pluginCatalog;
@@ -814,10 +814,13 @@ async function main() {
   check(pluginOffered.includes("Dosya yöneticisi") && pluginOffered.includes("Sekmeler ve önizlemeler") && pluginOffered.includes("Lisans MIT") && pluginOffered.includes("Kabuk'un görünümünü izler") && (await page.locator('[data-plugin-install="files"]').count()) === 1, `plugins: the file manager offered (${pluginOffered.replace(/\n/g, " ")})`);
   if (shots) await page.screenshot({ path: path.join(shots, "plugins.png") });
   fs.mkdirSync(path.join(dir, "plugins", "files", "1.2.1"), { recursive: true });
-  fs.writeFileSync(path.join(dir, "plugins", "files", "installed.json"), JSON.stringify({ version: "1.2.1", exe: "rustyfiles.exe", theme: true, name: { tr: "Dosya yöneticisi" } }));
+  fs.writeFileSync(path.join(dir, "plugins", "files", "installed.json"), JSON.stringify({ version: "1.2.1", exe: "rustyfiles.exe", theme: true, name: { tr: "Dosya yöneticisi" }, default_folders: true }));
   await toRust({ op: "plugins" });
   const installedText = await page.locator('[data-plugin="files"]').innerText();
   check(installedText.includes("Kurulu sürüm 1.2.1") && (await page.locator('[data-plugin-open="files"]').count()) === 1 && (await page.locator('[data-plugin-install="files"]').count()) === 0, `plugins: installed, can be opened (${installedText.replace(/\n/g, " ")})`);
+  check((await page.locator('[data-plugin-default="files"][data-on="true"]').innerText()) === "Varsayılan yap", "plugins: the file manager can be made the default");
+  await page.click('[data-plugin-default="files"]'); await settled();
+  check(ops[ops.length - 1] === "plugin-default" && (await page.locator(".set-main .note[role=alert]").innerText()).startsWith("Olmadı"), "plugins: a default that could not be set says so");
   await page.click('[data-plugin-remove="files"]'); await settled();
   check(!fs.existsSync(path.join(dir, "plugins", "files")) && (await page.locator('[data-plugin-install="files"]').count()) === 1, "plugins: removed, offered again");
 

@@ -9,6 +9,9 @@
 //!   thread, sending `{"op":"plugin-progress","id":…,"got":…,"total":…}` on the way and the
 //!   list at the end; `plugin-remove`, `plugin-open` and `plugin-source` (the catalog's
 //!   GitHub page of the plugin) act at once.
+//! - `{"op":"plugin-default","id":…,"on":…}` makes a plugin that can be the default file
+//!   manager the default, or gives that back to File Explorer; a plugin that is the default
+//!   gives it back before it is removed.
 
 use std::sync::{Arc, Mutex};
 
@@ -62,6 +65,8 @@ fn list(state_dir: &std::path::Path, shelf: &Shelf, lang: &str) -> Value {
             "standing": standing,
             "theme": p.theme,
             "for_this_pc": p.files.contains_key(plugins::ARCH),
+            "can_default": p.default_folders && mine.is_some(),
+            "is_default": mine.is_some() && p.default_folders && kabuk_win::plugins::is_default(state_dir, &p.id),
         }));
     }
     // Installed but not (or not yet) in the catalog shown.
@@ -70,7 +75,8 @@ fn list(state_dir: &std::path::Path, shelf: &Shelf, lang: &str) -> Value {
             items.push(json!({
                 "id": id, "name": id, "description": "", "license": "", "source": "",
                 "listed": null, "installed": i.version, "standing": "installed", "theme": i.theme,
-                "for_this_pc": true,
+                "for_this_pc": true, "can_default": i.default_folders,
+                "is_default": i.default_folders && kabuk_win::plugins::is_default(state_dir, id),
             }));
         }
     }
@@ -162,8 +168,28 @@ impl super::bridge::Bridge {
                 });
                 Some(list(&state_dir, &self.plugins, lang))
             }
+            "plugin-default" => {
+                let id = m.get("id")?.as_str()?;
+                let on = m.get("on")?.as_bool()?;
+                if let Err(e) = kabuk_win::plugins::set_default(&state_dir, id, on) {
+                    tracing::warn!(id, on, error = %e, "default file manager not set");
+                    self.plugins.with(|s| s.error = Some(e.to_string()));
+                } else {
+                    self.plugins.with(|s| s.error = None);
+                }
+                Some(list(&state_dir, &self.plugins, lang))
+            }
             "plugin-remove" => {
                 let id = m.get("id")?.as_str()?;
+                // A default file manager gives folders back to File Explorer first: removed while
+                // still registered, Windows could open no folder at all.
+                if kabuk_win::plugins::is_default(&state_dir, id) {
+                    if let Err(e) = kabuk_win::plugins::set_default(&state_dir, id, false) {
+                        tracing::warn!(id, error = %e, "plugin not removed: still the default file manager");
+                        self.plugins.with(|s| s.error = Some(e.to_string()));
+                        return Some(list(&state_dir, &self.plugins, lang));
+                    }
+                }
                 match plugins::remove(&state_dir, id) {
                     Ok(()) => tracing::info!(id, "plugin removed"),
                     Err(e) => {
@@ -216,7 +242,7 @@ mod tests {
         plugins::parse_catalog(&format!(
             r#"{{"plugins":[{{"id":"files","name":{{"tr":"Dosya yöneticisi","en":"File manager"}},
             "version":"{version}","license":"MIT","source":"https://github.com/Milvasoft/rustyfiles",
-            "exe":"rustyfiles.exe","theme":true,
+            "exe":"rustyfiles.exe","theme":true,"default_folders":true,
             "files":{{"x64":{{"url":"https://x/y.zip","sha256":"{sha}"}}}}}}]}}"#,
             sha = "0".repeat(64)
         ))
@@ -257,6 +283,11 @@ mod tests {
             (Some("Dosya yöneticisi"), Some("update"))
         );
         assert_eq!(item["for_this_pc"], json!(plugins::ARCH == "x64"));
+        assert_eq!(
+            (&item["can_default"], &item["is_default"]),
+            (&json!(true), &json!(false)),
+            "installed, not the default"
+        );
         assert_eq!(list(state.path(), &shelf, "en")["items"][0]["name"], "File manager");
 
         plugins::remove(state.path(), "files").unwrap();

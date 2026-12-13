@@ -509,10 +509,11 @@
       const prog = busy && ui.pluginProgress && ui.pluginProgress.id === x.id ? ui.pluginProgress : null;
       const state = busy ? escapeHtml(tv("plProgress", prog ? (prog.total ? `${mb(prog.got)} / ${mb(prog.total)}` : mb(prog.got)) : "…"))
         : x.installed ? escapeHtml(tv("plInstalled", x.installed)) : x.listed ? escapeHtml(tv("plAvailable", x.listed)) : "";
-      const hint = [escapeHtml(x.description), state, x.theme ? escapeHtml(t("plTheme")) : "", x.license ? escapeHtml(tv("plLicense", x.license)) : "", x.for_this_pc ? "" : escapeHtml(t("plNotForPc"))].filter(Boolean).join(" · ");
+      const hint = [escapeHtml(x.description), state, x.is_default ? escapeHtml(t("plIsDefault")) : "", x.theme ? escapeHtml(t("plTheme")) : "", x.license ? escapeHtml(tv("plLicense", x.license)) : "", x.for_this_pc ? "" : escapeHtml(t("plNotForPc"))].filter(Boolean).join(" · ");
       const id = escapeHtml(x.id);
       const buttons = [
         x.installed ? `<button type="button" class="linkish" data-plugin-open="${id}">${t("plOpen")}</button>` : "",
+        x.can_default && !busy ? `<button class="set-btn${x.is_default ? " ghost" : ""}" type="button" data-plugin-default="${id}" data-on="${!x.is_default}">${x.is_default ? t("plDefaultOff") : t("plDefaultOn")}</button>` : "",
         x.standing === "not-installed" && x.for_this_pc ? `<button class="set-btn" type="button" data-plugin-install="${id}"${p.busy ? " disabled" : ""}>${t("plInstall")}</button>` : "",
         x.standing === "update" && x.for_this_pc ? `<button class="set-btn" type="button" data-plugin-install="${id}"${p.busy ? " disabled" : ""}>${escapeHtml(tv("plUpdate", x.listed))}</button>` : "",
         x.source ? `<button type="button" class="linkish" data-plugin-source="${id}">${t("plSource")}</button>` : "",
@@ -1041,6 +1042,7 @@
     // Plugins (DECISIONS D111).
     if (on("[data-plugins-catalog]")) { ui.pluginsFetching = true; render(); post({ op: "plugins-catalog" }); return; }
     if ((el = on("[data-plugin-install]"))) { ui.pluginProgress = null; post({ op: "plugin-install", id: el.dataset.pluginInstall }); return; }
+    if ((el = on("[data-plugin-default]"))) { post({ op: "plugin-default", id: el.dataset.pluginDefault, on: el.dataset.on === "true" }); return; }
     if ((el = on("[data-plugin-remove]"))) { post({ op: "plugin-remove", id: el.dataset.pluginRemove }); return; }
     if ((el = on("[data-plugin-open]"))) { post({ op: "plugin-open", id: el.dataset.pluginOpen }); return; }
     if ((el = on("[data-plugin-source]"))) { post({ op: "plugin-source", id: el.dataset.pluginSource }); return; }

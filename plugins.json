@@ -12,6 +12,7 @@
       "source": "https://github.com/Milvasoft/rustyfiles",
       "exe": "rustyfiles.exe",
       "theme": true,
+      "default_folders": true,
       "files": {
         "x64": {
           "url": "https://github.com/Milvasoft/rustyfiles/releases/download/v1.2.1.2-kabuk/rustyfiles-kabuk-1.2.1.2-x64.zip",

@@ -61,6 +61,48 @@ pub fn install(state_dir: &Path, plugin: &Plugin, progress: &mut dyn FnMut(u64, 
     installed
 }
 
+/// How long a plugin's program may take to set or give back the default file manager.
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Whether installed plugin `id` is Windows' default file manager now: the user's folder
+/// command starts its program.
+pub fn is_default(state_dir: &Path, id: &str) -> bool {
+    let Some(program) = plugins::program(state_dir, id) else {
+        return false;
+    };
+    crate::registry::read_text(plugins::FOLDER_OPEN_KEY, "").is_some_and(|c| plugins::command_starts(&c, &program))
+}
+
+/// Makes installed plugin `id` Windows' default file manager (`on`) or gives that back to
+/// File Explorer: its own program does it (`--kabuk-default on|off`), so whatever it
+/// registers it also takes back.
+pub fn set_default(state_dir: &Path, id: &str, on: bool) -> std::io::Result<()> {
+    let mut child = command(state_dir, id)?
+        .args([plugins::DEFAULT_ARG, if on { "on" } else { "off" }])
+        .spawn()?;
+    let until = std::time::Instant::now() + DEFAULT_TIMEOUT;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            if status.success() {
+                tracing::info!(id, on, "default file manager set");
+                return Ok(());
+            }
+            return Err(std::io::Error::other(format!("the plugin answered {status}")));
+        }
+        if std::time::Instant::now() >= until {
+            let _ = child.kill();
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "the plugin did not finish",
+            ));
+        }
+        std::thread::sleep(DEFAULT_WAIT);
+    }
+}
+
+/// How often `set_default` looks whether the plugin's program is done.
+const DEFAULT_WAIT: Duration = Duration::from_millis(50);
+
 /// Starts installed plugin `id` in its own folder, with [`THEME_ENV`] naming Kabuk's look
 /// for plugins.
 pub fn start(state_dir: &Path, id: &str) -> std::io::Result<()> {

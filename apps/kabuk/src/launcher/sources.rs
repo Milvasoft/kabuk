@@ -516,6 +516,7 @@ mod tests {
             exe: "rustyfiles.exe".into(),
             theme: true,
             name: [("tr".to_string(), "Dosya yöneticisi".to_string())].into(),
+            default_folders: true,
         };
         let p = plugins(&tr, "tr", &[("files".to_string(), i)]);
         assert_eq!(p.len(), 1);

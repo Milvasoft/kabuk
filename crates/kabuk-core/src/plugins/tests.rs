@@ -229,6 +229,23 @@ fn the_theme_file_is_written_only_when_it_changes() {
     assert_eq!(read, theme);
 }
 
+/// The folder-opening command names the plugin's program, quoted or not, in any case.
+#[test]
+fn the_folder_command_is_read() {
+    let p = Path::new(r"C:\Users\me\AppData\Local\kabuk\plugins\files\1.2.1.4\rustyfiles.exe");
+    assert!(command_starts(
+        r#""C:\Users\me\AppData\Local\kabuk\plugins\files\1.2.1.4\rustyfiles.exe" "%1""#,
+        p
+    ));
+    assert!(command_starts(
+        r#""c:\users\ME\appdata\local\kabuk\plugins\files\1.2.1.4\RUSTYFILES.EXE" "%1""#,
+        p
+    ));
+    assert!(!command_starts(r#""C:\Other\rustyfiles.exe" "%1""#, p));
+    assert!(!command_starts(r"C:\WINDOWS\Explorer.exe", p));
+    assert!(!command_starts("", p));
+}
+
 #[test]
 fn sha256_is_the_known_one() {
     assert_eq!(

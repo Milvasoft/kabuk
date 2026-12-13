@@ -38,6 +38,22 @@ pub const INSTALLED_FILE: &str = "installed.json";
 pub const THEME_FILE: &str = "plugin-theme.json";
 /// The environment variable a plugin is started with, naming [`THEME_FILE`].
 pub const THEME_ENV: &str = "KABUK_THEME";
+/// What a plugin that can be the default file manager is started with, then `on` or `off`
+/// (Settings › Plugins' "Make default").
+pub const DEFAULT_ARG: &str = "--kabuk-default";
+/// Where Windows reads the program that opens folders for the user.
+pub const FOLDER_OPEN_KEY: &str = r"Software\Classes\Folder\shell\open\command";
+
+/// Whether `command` (Windows' folder-opening command) starts `program`. Pure.
+pub fn command_starts(command: &str, program: &Path) -> bool {
+    let c = command.trim();
+    let first = match c.strip_prefix('"') {
+        Some(rest) => rest.split('"').next().unwrap_or(""),
+        None => c.split_whitespace().next().unwrap_or(""),
+    };
+    !first.is_empty() && first.eq_ignore_ascii_case(&program.to_string_lossy())
+}
+
 /// The version of [`Theme`]'s layout; a plugin reads the ones it knows.
 pub const THEME_VERSION: u32 = 1;
 /// The processor Kabuk is built for, as the catalog names it.
@@ -71,6 +87,10 @@ pub struct Plugin {
     /// Whether it follows Kabuk's look ([`Theme`]).
     #[serde(default)]
     pub theme: bool,
+    /// Whether it can be Windows' default file manager: its program takes [`DEFAULT_ARG`]
+    /// `on` or `off` and sets or gives back the folder registration itself.
+    #[serde(default)]
+    pub default_folders: bool,
     /// One zip per processor: `x64`, `arm64`.
     pub files: BTreeMap<String, FileRef>,
 }
@@ -96,6 +116,9 @@ pub struct Installed {
     /// Its name by language code, as the catalog gave it (the launcher shows it).
     #[serde(default)]
     pub name: BTreeMap<String, String>,
+    /// Whether it can be Windows' default file manager ([`Plugin::default_folders`]).
+    #[serde(default)]
+    pub default_folders: bool,
 }
 
 impl Installed {
@@ -348,6 +371,7 @@ pub fn install_zip(
         exe: plugin.exe.clone(),
         theme: plugin.theme,
         name: plugin.name.clone(),
+        default_folders: plugin.default_folders,
     };
     let text = serde_json::to_string_pretty(&installed).map_err(std::io::Error::other)?;
     crate::fsutil::write_atomic(&plugin_dir(state_dir, &plugin.id).join(INSTALLED_FILE), text.as_bytes())?;
