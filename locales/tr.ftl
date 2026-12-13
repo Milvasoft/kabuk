@@ -175,6 +175,7 @@ pl-license = Lisans { $value }
 pl-not-for-pc = Bu bilgisayarın işlemcisi için sürümü yok
 pl-progress = İndiriliyor: { $value }
 pl-error = Olmadı: { $value }
+pl-store = Microsoft Store sürümünde yok: Store, başka yerden program indirip kurmaya izin vermiyor. GitHub'daki sürümde var.
 ipc-error-desktop-empty = Kaydedilecek pencere yok.
 ipc-error-desktop-not-found = Bu adla kayıtlı masaüstü yok.
 ipc-error-desktop-not-saved = Kayıtlı masaüstleri ayar dosyasına yazılamadı.

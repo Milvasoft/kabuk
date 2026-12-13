@@ -499,6 +499,8 @@
      look to. The installed ones are listed at once; the catalog only when asked for, since it
      comes from GitHub. */
   function pluginsPage() {
+    // Store packages may not install programs from elsewhere (DECISIONS D111, as D89).
+    if (S.store) return head(t("navPlugins"), t("plDesc")) + `<div class="note">${escapeHtml(t("plStore"))}</div>`;
     if (!ui.plugins && !ui.pluginsAsked) { ui.pluginsAsked = true; post({ op: "plugins" }); }
     const p = ui.plugins || { items: [], fetched: false, busy: null, error: null };
     const mb = (b) => (b / 1048576).toFixed(1).replace(".", t("decimalSeparator")) + " MB";

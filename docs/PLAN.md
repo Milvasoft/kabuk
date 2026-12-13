@@ -544,7 +544,7 @@ Glass capsules and a dynamic island (DECISIONS D99).
 - The island's contents stand in the pill's middle (`its_contents_stand_in_the_middle_of_the_pill`, failed by 14 px before); its pages turn by a drag, a wheel or a touchpad (`a_drag_turns_one_page_and_is_not_a_click`, `a_wheel_turns_by_the_notch_and_a_touchpad_once`, `a_drag_across_damlas_island_turns_its_page`).
 - *Left out: banners for devices connecting (Windows gives no such event without a watcher of its own), and the island reserves no room at the top, so a maximised window runs under it.*
 
-## M22 · Plugins `[~]`
+## M22 · Plugins `[x]`
 
 Programs of their own that Kabuk installs from its catalog, starts and gives its look to (DECISIONS D111). The first: the file manager, `Milvasoft/rustyfiles`.
 
@@ -555,8 +555,8 @@ Programs of their own that Kabuk installs from its catalog, starts and gives its
 - [x] A plugin starts in its folder with `KABUK_THEME`. *`an_installed_plugin_starts_in_its_folder_with_the_theme_named`.*
 - [x] Settings › Plugins: none at first, the catalog only on a click, install, open, remove; the launcher lists installed plugins. *`the_list_shows_what_is_installed_and_what_the_catalog_offers`, `installed_plugins_become_entries`, `tools/settings-test.js`.*
 - [x] The file manager wears Kabuk's look and follows it as it changes. *The fork's `kabuk_theme` tests; tried with the fork's own window: Cam in dark mode, then the file switched to Rıhtım in light mode and the open window followed within a second.*
-- [ ] Installed from the published catalog on this PC, end to end. *Waits for the fork's release and `plugins.json` on Kabuk's `main`.*
-- *Left out: an ARM64 build of the file manager (the catalog lists x64 only), and a shortcut of its own for a plugin (the launcher starts it).*
+- [x] Installed from the published release on this PC, end to end. *Settings › Plugins › Show plugins › Install: 52.9 MB downloaded from the fork's release in 7 s, its SHA-256 checked, unpacked into `%LOCALAPPDATA%\kabuk\plugins\files\1.2.1.2`; Open started it there, in Cam dark with the user's accent; Kabuk switched to Rıhtım light and the open window followed. The first try found that upstream's first start makes itself the default file manager (Win+E, folders, Explorer's windows): the fork's first start leaves it alone as Kabuk's plugin (`a_copy_in_kabuks_plugin_folder_is_kabuks_plugin`), the registration it had made was taken back with its own keys, and the second install left the registry untouched.*
+- *Left out: an ARM64 build of the file manager (the catalog lists x64 only), a shortcut of its own for a plugin (the launcher starts it; its entry was not tried live), and plugins in the Microsoft Store's copy (D111).*
 
 ## M21 · Saved desktops `[x]`
 

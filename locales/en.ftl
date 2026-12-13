@@ -176,6 +176,7 @@ pl-license = Licence { $value }
 pl-not-for-pc = No version for this PC's processor
 pl-progress = Downloading: { $value }
 pl-error = That did not work: { $value }
+pl-store = Not in the Microsoft Store version: the Store keeps apps from downloading and installing programs from elsewhere. The version on GitHub has it.
 ipc-error-desktop-empty = There is no window to save.
 ipc-error-desktop-not-found = There is no saved desktop by that name.
 ipc-error-desktop-not-saved = The saved desktops could not be written to the settings file.

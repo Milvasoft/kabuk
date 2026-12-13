@@ -88,6 +88,13 @@ impl super::bridge::Bridge {
 
     /// The Plugins page's messages; `None` for an op that is not one of them.
     pub fn plugins_message(&self, op: &str, m: &Value) -> Option<Value> {
+        // The Microsoft Store's copy installs no programs from elsewhere (DECISIONS D111, as D89).
+        if kabuk_win::package::is_packaged() && matches!(op, "plugins-catalog" | "plugin-install") {
+            tracing::info!(op, "plugins are not offered in the Store's copy");
+            return Some(
+                json!({ "op": "plugins", "items": [], "fetched": false, "busy": null, "error": null, "store": true }),
+            );
+        }
         let state_dir = self.state_dir.clone();
         let lang = self.lang();
         match op {
