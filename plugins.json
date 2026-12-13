@@ -7,7 +7,7 @@
         "tr": "rustyfiles: sekmeler, çift panel, klasör gibi açılan arşivler ve önizlemeler; Kabuk'un görünümüyle",
         "en": "rustyfiles: tabs, dual panes, archives as folders and previews, in Kabuk's look"
       },
-      "version": "1.2.1.2",
+      "version": "1.2.1.4",
       "license": "MIT",
       "source": "https://github.com/Milvasoft/rustyfiles",
       "exe": "rustyfiles.exe",
@@ -15,9 +15,9 @@
       "default_folders": true,
       "files": {
         "x64": {
-          "url": "https://github.com/Milvasoft/rustyfiles/releases/download/v1.2.1.2-kabuk/rustyfiles-kabuk-1.2.1.2-x64.zip",
-          "sha256": "79b0eae067aec1cb8eeed8e52f11fcf6bd72855e51e40510c282a82bd22e0016",
-          "size": 55434691
+          "url": "https://github.com/Milvasoft/rustyfiles/releases/download/v1.2.1.4-kabuk/rustyfiles-kabuk-1.2.1.4-x64.zip",
+          "sha256": "2c57cca17ea7a3e4dac395ec9914acbeff8ab0169f89d2691fae5968348892c6",
+          "size": 57093013
         }
       }
     }
