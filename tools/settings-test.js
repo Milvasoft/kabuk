@@ -36,7 +36,7 @@ const { chromium } = require("playwright");
 const root = path.resolve(__dirname, "..");
 const exe = path.join(root, "target", "debug", "examples", "bridge_stdio.exe");
 const ORIGIN = "https://kabuk.settings/";
-const PAGES = ["look", "wall", "saver", "bar", "windows", "desktops", "rules", "game", "launcher", "keys", "lang", "oled", "about"];
+const PAGES = ["look", "wall", "saver", "bar", "windows", "desktops", "rules", "game", "launcher", "keys", "lang", "oled", "plugins", "about"];
 const TIMEOUT = 5000;
 // Creating a wallpaper asks the model twice and checks each answer on the GPU.
 const CREATE_TIMEOUT = 120000;
@@ -94,6 +94,14 @@ async function main() {
   const config = path.join(dir, "kabuk.toml");
   fs.writeFileSync(config, "schema = 1\n# the user's own comment\n[language]\nlanguage = \"tr\"\n");
   const res = path.join(dir, "res");
+  // DECISIONS D111: the plugin catalog from a file, so the test never goes online.
+  const pluginCatalog = path.join(dir, "plugins.json");
+  fs.writeFileSync(pluginCatalog, JSON.stringify({ plugins: [{
+    id: "files", name: { tr: "Dosya yöneticisi", en: "File manager" }, description: { tr: "Sekmeler ve önizlemeler" },
+    version: "1.2.1", license: "MIT", source: "https://github.com/Milvasoft/rustyfiles", exe: "rustyfiles.exe", theme: true,
+    files: { x64: { url: "https://github.com/Milvasoft/rustyfiles/releases/download/x/y.zip", sha256: "0".repeat(64), size: 10 } },
+  }] }));
+  process.env.KABUK_PLUGINS_CATALOG = pluginCatalog;
   const bridge = spawn(exe, ["--config", config, "--state-dir", dir, "--resources", res], { stdio: ["pipe", "pipe", "inherit"] });
   const lines = readline.createInterface({ input: bridge.stdout });
   // Wait for the resources to be written: the first answer.
@@ -165,7 +173,7 @@ async function main() {
   await page.goto(`${ORIGIN}index.html`);
   await page.waitForSelector(".set-nav");
   await settled();
-  check((await page.locator(".set-nav").count()) === 13, "13 pages in the navigation");
+  check((await page.locator(".set-nav").count()) === PAGES.length, `${PAGES.length} pages in the navigation`);
   check((await page.locator(".set-nav").first().innerText()).includes("Görünüm"), "Turkish words from the language files");
 
   // PLAN M19 U20: search finds a setting by its label, its hint or its page, in the page's
@@ -793,6 +801,25 @@ async function main() {
   check(ops[ops.length - 1] === "desktop-open" && (await page.locator(".set-main .note[role=status]").innerText()).includes("çalışmıyor"), "saved desktops: opening without Kabuk says so");
   await page.click(`[data-desktop-drop="0"]`); await settled();
   check(!toml().includes('"İş"') && /language = "tr"/.test(toml()) && /tiling_layout = "dwindle"/.test(toml()), `saved desktops: removed, the rest of the file kept: ${toml()}`);
+
+  // DECISIONS D111: no plugin at first and the catalog only on a click; then the file
+  // manager offered with its licence and that it follows Kabuk's look; an installed one
+  // can be opened and removed.
+  await go("plugins");
+  const pluginsText = async () => page.locator(".set-main").innerText();
+  check((await pluginsText()).includes("Kurulu eklenti yok") && (await page.locator("[data-plugins-catalog]").count()) === 1, "plugins: none installed, the catalog not asked for");
+  await page.click("[data-plugins-catalog]");
+  check(await until(async () => (await page.locator('[data-plugin="files"]').count()) === 1, TIMEOUT), "plugins: the catalog came");
+  const pluginOffered = await page.locator('[data-plugin="files"]').innerText();
+  check(pluginOffered.includes("Dosya yöneticisi") && pluginOffered.includes("Sekmeler ve önizlemeler") && pluginOffered.includes("Lisans MIT") && pluginOffered.includes("Kabuk'un görünümünü izler") && (await page.locator('[data-plugin-install="files"]').count()) === 1, `plugins: the file manager offered (${pluginOffered.replace(/\n/g, " ")})`);
+  if (shots) await page.screenshot({ path: path.join(shots, "plugins.png") });
+  fs.mkdirSync(path.join(dir, "plugins", "files", "1.2.1"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "plugins", "files", "installed.json"), JSON.stringify({ version: "1.2.1", exe: "rustyfiles.exe", theme: true, name: { tr: "Dosya yöneticisi" } }));
+  await toRust({ op: "plugins" });
+  const installedText = await page.locator('[data-plugin="files"]').innerText();
+  check(installedText.includes("Kurulu sürüm 1.2.1") && (await page.locator('[data-plugin-open="files"]').count()) === 1 && (await page.locator('[data-plugin-install="files"]').count()) === 0, `plugins: installed, can be opened (${installedText.replace(/\n/g, " ")})`);
+  await page.click('[data-plugin-remove="files"]'); await settled();
+  check(!fs.existsSync(path.join(dir, "plugins", "files")) && (await page.locator('[data-plugin-install="files"]').count()) === 1, "plugins: removed, offered again");
 
   // PLAN M19 U11: Ollama's address, in kabuk.toml alone before: one without http is
   // refused and says why, a right one is written and named in the status.

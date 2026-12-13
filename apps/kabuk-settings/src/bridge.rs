@@ -68,6 +68,7 @@
 //! - `{"op":"touchpad-settings"}` → `{"op":"touchpad-settings","opened":…}`: Windows'
 //!   touchpad page, where its own gestures are turned off (DECISIONS D68).
 //! - `gen-…`: the Create tab ([`crate::create`]).
+//! - `plugin…`: Settings › Plugins ([`crate::plugins_page`]).
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -125,6 +126,8 @@ pub struct Bridge {
     /// A settings file waiting for the user's yes: it would start programs the settings
     /// in use do not ([`kabuk_core::config::runs`]).
     pub pending_import: std::sync::Mutex<Option<String>>,
+    /// Settings › Plugins' catalog and the plugin being installed ([`crate::plugins_page`]).
+    pub plugins: crate::plugins_page::Shelf,
 }
 
 fn mode_choice(m: Mode) -> ModeChoice {
@@ -322,6 +325,7 @@ impl Bridge {
                 pick(what, &self.config())?
             }
             op if op.starts_with("gen-") => self.create_message(op, &m)?,
+            op if op.starts_with("plugin") => self.plugins_message(op, &m)?,
             other => {
                 tracing::debug!(op = other, "unknown message from the settings page");
                 return None;
@@ -1099,6 +1103,7 @@ mod tests {
             capture: std::sync::Mutex::new(None),
             test_input: true,
             pending_import: std::sync::Mutex::new(None),
+            plugins: Default::default(),
         }
     }
 

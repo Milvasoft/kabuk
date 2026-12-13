@@ -21,6 +21,9 @@ mod create;
 #[path = "../src/gallery.rs"]
 mod gallery;
 #[allow(dead_code)]
+#[path = "../src/plugins_page.rs"]
+mod plugins_page;
+#[allow(dead_code)]
 #[path = "../src/resources.rs"]
 mod resources;
 
@@ -78,6 +81,7 @@ fn main() -> std::io::Result<()> {
         capture: std::sync::Mutex::new(None),
         test_input: true,
         pending_import: std::sync::Mutex::new(None),
+        plugins: Default::default(),
     };
     let stdin = std::io::stdin();
     for line in stdin.lock().lines() {

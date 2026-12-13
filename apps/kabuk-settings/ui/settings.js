@@ -179,7 +179,7 @@
   document.addEventListener("keyup", onKey, true);
 
   /* ---------- pages ---------- */
-  const navItems = [["look", "app"], ["wall", "image"], ["saver", "lock"], ["bar", "tile"], ["windows", "tile"], ["desktops", "app"], ["rules", "file"], ["game", "pad"], ["launcher", "search"], ["keys", "term"], ["lang", "globe"], ["oled", "shield"], ["about", "cube"]];
+  const navItems = [["look", "app"], ["wall", "image"], ["saver", "lock"], ["bar", "tile"], ["windows", "tile"], ["desktops", "app"], ["rules", "file"], ["game", "pad"], ["launcher", "search"], ["keys", "term"], ["lang", "globe"], ["oled", "shield"], ["plugins", "down"], ["about", "cube"]];
 
   function lookPage() {
     const c = code();
@@ -495,6 +495,35 @@
   }
 
   // Saved desktops (DECISIONS D101): the windows as they were, brought back later.
+  /* Plugins (DECISIONS D111): programs of their own that Kabuk installs, starts and gives its
+     look to. The installed ones are listed at once; the catalog only when asked for, since it
+     comes from GitHub. */
+  function pluginsPage() {
+    if (!ui.plugins && !ui.pluginsAsked) { ui.pluginsAsked = true; post({ op: "plugins" }); }
+    const p = ui.plugins || { items: [], fetched: false, busy: null, error: null };
+    const mb = (b) => (b / 1048576).toFixed(1).replace(".", t("decimalSeparator")) + " MB";
+    const cards = p.items.map((x) => {
+      const busy = p.busy === x.id;
+      const prog = busy && ui.pluginProgress && ui.pluginProgress.id === x.id ? ui.pluginProgress : null;
+      const state = busy ? escapeHtml(tv("plProgress", prog ? (prog.total ? `${mb(prog.got)} / ${mb(prog.total)}` : mb(prog.got)) : "…"))
+        : x.installed ? escapeHtml(tv("plInstalled", x.installed)) : x.listed ? escapeHtml(tv("plAvailable", x.listed)) : "";
+      const hint = [escapeHtml(x.description), state, x.theme ? escapeHtml(t("plTheme")) : "", x.license ? escapeHtml(tv("plLicense", x.license)) : "", x.for_this_pc ? "" : escapeHtml(t("plNotForPc"))].filter(Boolean).join(" · ");
+      const id = escapeHtml(x.id);
+      const buttons = [
+        x.installed ? `<button type="button" class="linkish" data-plugin-open="${id}">${t("plOpen")}</button>` : "",
+        x.standing === "not-installed" && x.for_this_pc ? `<button class="set-btn" type="button" data-plugin-install="${id}"${p.busy ? " disabled" : ""}>${t("plInstall")}</button>` : "",
+        x.standing === "update" && x.for_this_pc ? `<button class="set-btn" type="button" data-plugin-install="${id}"${p.busy ? " disabled" : ""}>${escapeHtml(tv("plUpdate", x.listed))}</button>` : "",
+        x.source ? `<button type="button" class="linkish" data-plugin-source="${id}">${t("plSource")}</button>` : "",
+        x.installed ? `<button type="button" class="linkish" data-plugin-remove="${id}"${busy ? " disabled" : ""}>${t("setRemove")}</button>` : "",
+      ].filter(Boolean).join("");
+      return `<div class="set-grp" data-plugin="${id}">${row(escapeHtml(x.name), hint, `<span style="display:flex;gap:10px;align-items:center">${buttons}</span>`)}</div>`;
+    }).join("");
+    const none = p.items.length ? "" : `<div class="set-grp"><div class="set-row"><span>${t("plNone")}</span></div></div>`;
+    const ask = p.fetched ? "" : `<div class="set-grp">${row(t("plCatalog"), t("plCatalogH"), `<button class="set-btn ghost" type="button" data-plugins-catalog${ui.pluginsFetching ? " disabled" : ""}>${t("plCatalogBtn")}</button>`)}</div>`;
+    const error = p.error ? `<div class="note" role="alert" style="color:var(--err-fg)">${escapeHtml(tv("plError", p.error))}</div>` : "";
+    return head(t("navPlugins"), t("plDesc")) + cards + none + ask + error;
+  }
+
   function desktopsPage() {
     const list = cfg().desktop || [];
     const groups = list.map((d, i) => `<div class="set-grp">${row(escapeHtml(d.name), tv("dkCount", (d.window || []).length), `<span style="display:flex;gap:10px"><button type="button" class="linkish" data-desktop-open="${i}">${t("pfOpen")}</button><button type="button" class="linkish" data-desktop-drop="${i}">${t("setRemove")}</button></span>`)}
@@ -881,7 +910,7 @@
     return `<div>${check}${open}</div>${said ? `<div class="note" data-update-said="${u.state}">${escapeHtml(said)}</div>` : ""}`;
   }
 
-  const PAGES = { look: lookPage, wall: wallPage, saver: saverPage, bar: barPage, windows: windowsPage, desktops: desktopsPage, rules: rulesPage, game: gamePage, launcher: launcherPage, keys: keysPage, lang: langPage, oled: oledPage, about: aboutPage };
+  const PAGES = { look: lookPage, wall: wallPage, saver: saverPage, bar: barPage, windows: windowsPage, desktops: desktopsPage, plugins: pluginsPage, rules: rulesPage, game: gamePage, launcher: launcherPage, keys: keysPage, lang: langPage, oled: oledPage, about: aboutPage };
 
   /* ---------- search (PLAN M19 U20) ---------- */
   /* Settings found by their label, hint and page in the language in use: every page drawn
@@ -1007,6 +1036,12 @@
       document.querySelector(`[data-page="${ui.page}"]`)?.focus({ preventScroll: true });
       return;
     }
+    // Plugins (DECISIONS D111).
+    if (on("[data-plugins-catalog]")) { ui.pluginsFetching = true; render(); post({ op: "plugins-catalog" }); return; }
+    if ((el = on("[data-plugin-install]"))) { ui.pluginProgress = null; post({ op: "plugin-install", id: el.dataset.pluginInstall }); return; }
+    if ((el = on("[data-plugin-remove]"))) { post({ op: "plugin-remove", id: el.dataset.pluginRemove }); return; }
+    if ((el = on("[data-plugin-open]"))) { post({ op: "plugin-open", id: el.dataset.pluginOpen }); return; }
+    if ((el = on("[data-plugin-source]"))) { post({ op: "plugin-source", id: el.dataset.pluginSource }); return; }
     if ((el = on("[data-set]"))) { set(el.dataset.set, JSON.parse(el.dataset.val)); return; }
     if ((el = on("[data-tgl]"))) { set(el.dataset.tgl, !get(el.dataset.tgl)); return; }
     if ((el = on("[data-reset]"))) { set(el.dataset.reset, el.dataset.reset === "bar.position" ? "default" : null); return; }
@@ -1268,6 +1303,15 @@
       case "profile":
         ui.profileMsg = m.done === "empty" ? t("pfEmpty") : m.done === "not-running" ? t("pfNotRunning") : t("pfOpened");
         render();
+        break;
+      case "plugins":
+        ui.plugins = m; ui.pluginsFetching = false;
+        if (!m.busy) ui.pluginProgress = null;
+        if (ui.page === "plugins") render();
+        break;
+      case "plugin-progress":
+        ui.pluginProgress = m;
+        if (ui.page === "plugins") render();
         break;
       case "settings":
         ui.fileMsg = m.done === "exported" ? { text: tv("setFileExported", m.path) }

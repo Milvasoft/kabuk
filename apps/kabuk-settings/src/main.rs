@@ -7,6 +7,7 @@
 mod bridge;
 mod create;
 mod gallery;
+mod plugins_page;
 mod resources;
 
 use kabuk_core::instance::Instance;
@@ -51,6 +52,7 @@ fn main() {
         capture: std::sync::Mutex::new(None),
         test_input: false,
         pending_import: std::sync::Mutex::new(None),
+        plugins: Default::default(),
     };
     let i18n = kabuk_win::system::i18n(Some(&bridge.state_config()));
     let data = paths.state_dir.join("webview");
