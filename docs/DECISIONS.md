@@ -8,6 +8,15 @@ No open decisions.
 
 ## Decided and proposed
 
+### D111 · Plugins are programs of their own; the first is the file manager, a fork of rustyfiles — Decided (2026-12-13)
+Asked for by the user: a plugin mechanism, with a file manager as a plugin and Kabuk's looks for it. A plugin is a program of its own that Kabuk installs, starts and gives its look to; nothing is loaded into Kabuk or into any other program (CLAUDE.md's safety rule), so a plugin's crash, licence and updates stay its own. This is how rustyfiles' own add-ons work, and it is the model taken.
+- **Where they come from:** `plugins.json` in Kabuk's repository lists each plugin's version, licence, source and, for each processor, a zip's address, size and SHA-256. Settings › Plugins asks for the list only when the user clicks; a zip whose SHA-256 is not the listed one is not installed, nor one holding a path that leaves its folder (`kabuk_core::plugins`). GitHub's release files are served from another host, so a download follows redirects from HTTPS to HTTPS only; it carries no key.
+- **Where they go:** `%LOCALAPPDATA%\kabuk\plugins\<id>\<version>\`, `installed.json` naming the version in use; an update unpacks beside the old one and switches only when whole.
+- **Their look:** the shell writes the look in use, every colour resolved for the mode and the accent, to `%LOCALAPPDATA%\kabuk\plugin-theme.json` whenever it changes, and starts each plugin with `KABUK_THEME` naming the file. Any plugin can read it; the file manager follows it live.
+- **Starting one:** the launcher lists the installed plugins; Settings › Plugins opens, updates and removes them.
+- **The file manager** is `Milvasoft/rustyfiles`, a fork of `gelenmedya/rustyfiles` (MIT): upstream's code with Kabuk's looks as themes ("Kabuk" follows the shell, "Kabuk · <look>" for each look, made by `kabuk-theme`'s `plugin_looks` example), merged from upstream from time to time. Its changes are a few marked lines, so the merges stay easy (`KABUK.md` in the fork).
+- *SPEC §9 planned plugins as WebAssembly components drawn by Kabuk (bar modules, launcher sources). That stays the plan for small extensions inside the bar; whole programs such as a file manager are better as programs of their own.* Rejected: plugins as DLLs loaded into Kabuk (one fault would take the shell and the desktop with it), and a file manager written for Kabuk from nothing (far behind rustyfiles).
+
 ### D110 · Releases on GitHub are not signed; the Store's are — Decided (2026-12-03)
 The security review (KBK-APP-04) found the setup and the programs on GitHub without an Authenticode signature. A code signing certificate costs money every year, and Kabuk is free; the Microsoft Store's package is signed by the Store, so whoever wants a signed Kabuk installs it from there. GitHub's releases stay unsigned. Their SHA-256 is given in each release's notes and on the website beside the download (KBK-WEB-03), so a download can be checked against a second place. Rejected: an OV certificate on a hardware token, and Azure Trusted Signing (both paid).
 

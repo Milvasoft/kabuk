@@ -20,6 +20,7 @@ It writes its settings (`%APPDATA%\kabuk\kabuk.toml`), its state and its logs (`
 Kabuk goes on the internet only when you ask it to:
 
 - **Check for updates** (the copy from GitHub; not the copy from the Microsoft Store, which the Store updates): when you press the button in Settings › About, Kabuk asks GitHub (`api.github.com`) for its latest release. Nothing about you is sent; GitHub sees the request as it sees any visit (see GitHub's privacy statement).
+- **Plugins:** when you click "Show plugins" in Settings › Plugins, Kabuk reads its plugin list from its GitHub repository (`raw.githubusercontent.com`); when you install or update a plugin, it downloads that plugin's file from GitHub. Nothing about you is sent. A plugin is a program of its own, with its own privacy terms (the file manager's are rustyfiles').
 - **Create** (making a wallpaper with an AI model): only if you connect a provider yourself. With Claude (Anthropic) or OpenAI, the text you write is sent to that provider with your own API key, under that provider's privacy policy. Your key is kept in Windows' Credential Manager on your computer and is removed when you disconnect. With Ollama, everything stays on your computer.
 
 Kabuk has no analytics, no telemetry, no advertising and no tracking.

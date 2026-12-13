@@ -544,6 +544,20 @@ Glass capsules and a dynamic island (DECISIONS D99).
 - The island's contents stand in the pill's middle (`its_contents_stand_in_the_middle_of_the_pill`, failed by 14 px before); its pages turn by a drag, a wheel or a touchpad (`a_drag_turns_one_page_and_is_not_a_click`, `a_wheel_turns_by_the_notch_and_a_touchpad_once`, `a_drag_across_damlas_island_turns_its_page`).
 - *Left out: banners for devices connecting (Windows gives no such event without a watcher of its own), and the island reserves no room at the top, so a maximised window runs under it.*
 
+## M22 · Plugins `[~]`
+
+Programs of their own that Kabuk installs from its catalog, starts and gives its look to (DECISIONS D111). The first: the file manager, `Milvasoft/rustyfiles`.
+
+**Done criteria**
+- [x] The catalog is read and refused whole when one plugin breaks a rule (id, program, address, SHA-256, listed twice). *`a_catalog_is_read`, `a_catalog_that_breaks_a_rule_is_refused`.*
+- [x] A zip is installed only when its SHA-256 is the listed one, never with a path leaving its folder, and only with its program in it; a failed update keeps the old version. *`a_zip_is_installed_and_its_program_found`, `a_zip_that_is_not_the_listed_one_is_not_installed`, `a_zip_leaving_its_folder_or_without_its_program_is_not_installed`, `an_update_switches_only_once_it_is_whole_and_removal_takes_all`.*
+- [x] The shell writes the look for plugins, and only when it changed. *`plugins_get_the_look_resolved`, `the_theme_file_is_written_only_when_it_changes`.*
+- [x] A plugin starts in its folder with `KABUK_THEME`. *`an_installed_plugin_starts_in_its_folder_with_the_theme_named`.*
+- [x] Settings › Plugins: none at first, the catalog only on a click, install, open, remove; the launcher lists installed plugins. *`the_list_shows_what_is_installed_and_what_the_catalog_offers`, `installed_plugins_become_entries`, `tools/settings-test.js`.*
+- [x] The file manager wears Kabuk's look and follows it as it changes. *The fork's `kabuk_theme` tests; tried with the fork's own window: Cam in dark mode, then the file switched to Rıhtım in light mode and the open window followed within a second.*
+- [ ] Installed from the published catalog on this PC, end to end. *Waits for the fork's release and `plugins.json` on Kabuk's `main`.*
+- *Left out: an ARM64 build of the file manager (the catalog lists x64 only), and a shortcut of its own for a plugin (the launcher starts it).*
+
 ## M21 · Saved desktops `[x]`
 
 Save the windows on screen as a named set and bring the whole set back later, in the manner of PowerToys Workspaces. A module of its own beside layout profiles: `kabuk_core::desktops` (pure), `kabuk_win::browser` and `process` (read from outside), `kabuk::desktops` (the live desktop), Settings › Saved desktops (DECISIONS D101).

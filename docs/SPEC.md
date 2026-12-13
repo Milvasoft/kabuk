@@ -174,6 +174,10 @@ The 12 pages in the design, in the same order: Appearance, Wallpaper, Screen sav
 - **OLED care:** bar shift, a still picture's drift and its step (1-120 min, §2.8), idle dimming, dimming delay (30 s, 1 min, 2 min, Custom: number + s/min, an integer between 10 s and 60 min; error message for an out-of-range value; the row is disabled while dimming is off).
 - **About:** version, number of running components, number of monitors, number of managed windows, RAM usage, check for updates (Kabuk's latest release on GitHub, `Milvasoft/kabuk`; a newer one is offered with a button that opens its release page, whose setup installs over the running copy and keeps the settings). The settings file (PLAN M19 U20): every setting exported to a file the user picks (`kabuk.toml` as it is), a saved one imported (read as Kabuk reads `kabuk.toml`: one it would refuse is not taken and its problems are listed), and "Reset all" back to the defaults behind a confirmation, shortcuts and window rules too, the layout profiles and saved desktops kept. An import or reset first keeps `kabuk.toml` as `kabuk.toml.bak` beside it, and offers to bring the earlier settings back from it.
 
+### 2.9b Plugins (DECISIONS D111)
+
+Programs of their own that extend Kabuk, never code loaded into it. Settings › Plugins lists the installed ones and, when the user asks, Kabuk's catalog: install, update, open, remove, the licence and the source. A download is checked against the SHA-256 in the catalog. Installed plugins are in the launcher. Kabuk gives every plugin its look (`KABUK_THEME`, a JSON file with the look, the mode, the accent and every colour), written again when it changes. The first plugin is the file manager (a fork of rustyfiles), which wears Kabuk's look and offers each look as a theme.
+
 ### 2.10 System theme
 
 (DECISIONS D42): Windows itself follows Kabuk's look, in layers that are each turned on and off on their own (all off by default):
