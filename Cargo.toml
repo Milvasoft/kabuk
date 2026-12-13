@@ -134,6 +134,9 @@ embed-resource = "=3.0.12"
 proptest = "1.12.0"
 insta = "1.49.0"
 tempfile = "3.27.0"
+# Plugins (DECISIONS D111): the downloaded zip's SHA-256, and the zip itself.
+sha2 = "0.10.9"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

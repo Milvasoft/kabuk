@@ -25,6 +25,7 @@ pub mod logging;
 pub mod network;
 pub mod oled;
 pub mod paths;
+pub mod plugins;
 pub mod privacy;
 pub mod profile;
 pub mod restart;

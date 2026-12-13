@@ -19,6 +19,8 @@ regex.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 tracing-appender.workspace = true
+sha2.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
