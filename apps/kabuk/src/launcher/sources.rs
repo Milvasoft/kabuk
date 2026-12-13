@@ -257,6 +257,23 @@ pub fn saved_desktops(i18n: &I18n, names: &[String]) -> Vec<Item> {
         .collect()
 }
 
+/// The installed plugins (DECISIONS D111), each started by its name, in `lang`.
+pub fn plugins(i18n: &I18n, lang: &str, installed: &[(String, kabuk_core::plugins::Installed)]) -> Vec<Item> {
+    let label = i18n.tr("k-plugin");
+    installed
+        .iter()
+        .map(|(id, i)| Item {
+            icon: "down",
+            ..Item::new(
+                i.name_in(id, lang).to_string(),
+                label.clone(),
+                Kind::App,
+                Target::Plugin(id.clone()),
+            )
+        })
+        .collect()
+}
+
 /// The `Bookmarks` files of every Chrome and Edge profile under `%LOCALAPPDATA%`.
 pub fn bookmark_files(local_app_data: &Path) -> Vec<PathBuf> {
     let browsers = [
@@ -487,6 +504,28 @@ mod tests {
         assert_eq!(d[0].target, Target::SavedDesktop("Kodlama".into()));
         assert_eq!(d[0].target.memory().as_deref(), Some("desktop:Kodlama"));
         assert!(saved_desktops(&tr, &[]).is_empty());
+    }
+
+    /// DECISIONS D111: each installed plugin is an entry that starts it, named in the
+    /// language.
+    #[test]
+    fn installed_plugins_become_entries() {
+        let tr = I18n::new(Lang::Tr);
+        let i = kabuk_core::plugins::Installed {
+            version: "1.2.1".into(),
+            exe: "rustyfiles.exe".into(),
+            theme: true,
+            name: [("tr".to_string(), "Dosya yöneticisi".to_string())].into(),
+        };
+        let p = plugins(&tr, "tr", &[("files".to_string(), i)]);
+        assert_eq!(p.len(), 1);
+        assert_eq!(
+            (p[0].title.as_str(), p[0].subtitle.as_str()),
+            ("Dosya yöneticisi", "Eklenti")
+        );
+        assert_eq!(p[0].target, Target::Plugin("files".into()));
+        assert_eq!(p[0].target.memory().as_deref(), Some("plugin:files"));
+        assert!(plugins(&tr, "tr", &[]).is_empty());
     }
 
     /// DECISIONS D65: each layout profile is an entry that opens it by its name.

@@ -99,6 +99,8 @@ pub enum Target {
     Profile(String),
     /// A saved desktop opens (DECISIONS D101).
     SavedDesktop(String),
+    /// An installed plugin starts, by its id (DECISIONS D111).
+    Plugin(String),
 }
 
 impl Target {
@@ -112,6 +114,7 @@ impl Target {
             Target::Copy(_) => "copy",
             Target::Profile(_) => "profile",
             Target::SavedDesktop(_) => "saved desktop",
+            Target::Plugin(_) => "plugin",
         }
     }
 
@@ -123,6 +126,7 @@ impl Target {
             Target::Command(c) => Some(format!("command:{c:?}")),
             Target::Profile(name) => Some(format!("profile:{name}")),
             Target::SavedDesktop(name) => Some(format!("desktop:{name}")),
+            Target::Plugin(id) => Some(format!("plugin:{id}")),
             Target::Window(_) | Target::Copy(_) => None,
         }
     }

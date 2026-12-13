@@ -1054,6 +1054,22 @@ fn resolve_look(cfg: &Config, windows_light: bool, hour: u8, contrast: Option<Co
     }
 }
 
+/// The look as plugins read it (DECISIONS D111): its name, the mode now, the accent and
+/// every colour resolved.
+fn plugin_theme(cfg: &Config, look: &Look) -> kabuk_core::plugins::Theme {
+    let name = serde_json::to_value(cfg.appearance.look)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default();
+    kabuk_core::plugins::Theme {
+        version: kabuk_core::plugins::THEME_VERSION,
+        look: name,
+        mode: if look.mode == Mode::Light { "light" } else { "dark" }.to_string(),
+        accent: look.tokens.raw("accent-s").unwrap_or_default(),
+        tokens: look.tokens.entries().into_iter().collect(),
+    }
+}
+
 /// The frame other programs' windows get in `look` (DECISIONS D30): `--win-bg` and
 /// `--fg-s`, the corners as the design draws the look's windows (Çizgi's, Konsol's and
 /// Izgara's square, Defter's barely rounded).
@@ -1519,6 +1535,7 @@ impl Shared {
         self.apply_cursors();
         self.apply_system_colors();
         self.apply_wallpaper();
+        self.publish_plugin_theme();
         if mode_changed || repainted {
             if mode_changed {
                 tracing::info!(mode = ?self.look.mode, "mode changed");
@@ -2728,6 +2745,7 @@ impl Shared {
 
     /// Recreates every bar (and Rıhtım's dock) from the current monitors and configuration.
     fn rebuild(&mut self) {
+        self.publish_plugin_theme();
         self.drop_islands();
         self.dock = None;
         self.bars.clear();
@@ -2902,6 +2920,20 @@ impl Shared {
         }
         self.apply_pending();
         Some(if shell { Some(0) } else { None })
+    }
+
+    /// Writes the look for plugins (DECISIONS D111) when it changed, so the ones that
+    /// follow Kabuk's look (the file manager) change with it.
+    fn publish_plugin_theme(&self) {
+        let Some(dir) = self.state.path().parent() else {
+            return;
+        };
+        let theme = plugin_theme(self.config(), &self.look);
+        match kabuk_core::plugins::write_theme(dir, &theme) {
+            Ok(true) => tracing::info!(look = %theme.look, mode = %theme.mode, "plugin theme written"),
+            Ok(false) => {}
+            Err(e) => tracing::warn!(error = %e, "plugin theme not written"),
+        }
     }
 
     /// Leaves (the emergency stop of this instance: its desktop comes back and its
@@ -5387,6 +5419,37 @@ mod tests {
         assert_eq!((own.distance, own.height, own.rail), (14.0, 38.0, 54.0));
         let set = bar_size(&ada, Some(48));
         assert_eq!((set.distance, set.height, set.rail), (14.0, 48.0, 48.0));
+    }
+
+    /// DECISIONS D111: plugins get the look's name, the mode now, the accent and every
+    /// colour resolved; light mode gives the light colours.
+    #[test]
+    fn plugins_get_the_look_resolved() {
+        let cfg = Config {
+            appearance: config::Appearance {
+                look: config::Look::Cam,
+                mode: config::Mode::Dark,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let dark = plugin_theme(&cfg, &resolve_look(&cfg, false, 12, None));
+        assert_eq!((dark.look.as_str(), dark.mode.as_str()), ("cam", "dark"));
+        assert_eq!(dark.tokens.get("accent-s"), Some(&dark.accent));
+        assert!(
+            dark.accent.starts_with('#') && dark.tokens.contains_key("surf"),
+            "{dark:?}"
+        );
+        let light_cfg = Config {
+            appearance: config::Appearance {
+                mode: config::Mode::Light,
+                ..cfg.appearance.clone()
+            },
+            ..cfg.clone()
+        };
+        let light = plugin_theme(&light_cfg, &resolve_look(&light_cfg, false, 12, None));
+        assert_eq!(light.mode, "light");
+        assert_ne!(light.tokens.get("surf"), dark.tokens.get("surf"));
     }
 
     /// DECISIONS D97: while Windows' high contrast is on, the look keeps its shapes and

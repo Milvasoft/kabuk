@@ -260,6 +260,18 @@ impl Shared {
                 items.extend(sources::profiles(&self.i18n, &profiles));
                 let desktops: Vec<String> = self.config().desktops.iter().map(|d| d.name.clone()).collect();
                 items.extend(sources::saved_desktops(&self.i18n, &desktops));
+                if let Some(dir) = self.state.path().parent() {
+                    let lang = if self.i18n.lang() == kabuk_i18n::Lang::Tr {
+                        "tr"
+                    } else {
+                        "en"
+                    };
+                    items.extend(sources::plugins(
+                        &self.i18n,
+                        lang,
+                        &kabuk_core::plugins::installed_all(dir),
+                    ));
+                }
             }
             items.extend(l.slow.iter().cloned());
             return crate::launcher::item::recent_first(items, &l.ran, &self.pinned_targets());
@@ -607,6 +619,17 @@ impl Shared {
             Target::SavedDesktop(name) => {
                 if let Some(link) = &self.wm {
                     link.send(crate::wm::Command::OpenDesktop(name));
+                }
+            }
+            Target::Plugin(id) => {
+                let started = self
+                    .state
+                    .path()
+                    .parent()
+                    .map(|dir| kabuk_win::plugins::start(dir, &id));
+                if let Some(Err(e)) = started {
+                    tracing::warn!(id = %id, error = %e, "plugin not started");
+                    self.notify(crate::notify::Notice::Failed(crate::notify::Failure::Open));
                 }
             }
             Target::Profile(name) => {
