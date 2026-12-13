@@ -82,6 +82,16 @@ fn ms(d: Duration) -> i32 {
     i32::try_from(d.as_millis()).unwrap_or(i32::MAX)
 }
 
+/// Whether a request follows redirects.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Redirects {
+    /// None: the request's headers (an API key among them) go only to the host asked.
+    Never,
+    /// From HTTPS to HTTPS only, for a download that carries no secret (a GitHub release's
+    /// file is served from another host).
+    SecureOnly,
+}
+
 /// Sends a request: `POST` with `body`, or `GET` without. `timeout` bounds each of
 /// resolving, connecting, sending and waiting for the answer.
 pub fn send(
@@ -90,6 +100,78 @@ pub fn send(
     body: Option<&str>,
     timeout: Duration,
 ) -> std::io::Result<Response> {
+    let mut out = Vec::new();
+    let status = exchange(url, headers, body, timeout, Redirects::Never, &mut |chunk| {
+        if out.len() + chunk.len() > MAX_BODY {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "answer longer than Kabuk reads",
+            ));
+        }
+        out.extend_from_slice(chunk);
+        Ok(())
+    })?;
+    Ok(Response {
+        status,
+        body: String::from_utf8_lossy(&out).into_owned(),
+    })
+}
+
+/// Downloads `url` (HTTPS only) into `file`, at most `max` bytes, telling `progress` how
+/// many have come; a redirect is followed only to another HTTPS address. An answer other
+/// than 200, or a longer one, is an error and `file` is removed.
+pub fn download(
+    url: &str,
+    file: &std::path::Path,
+    max: u64,
+    timeout: Duration,
+    progress: &mut dyn FnMut(u64),
+) -> std::io::Result<u64> {
+    if !url.starts_with("https://") {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not an https URL",
+        ));
+    }
+    let result = (|| {
+        let mut out = std::io::BufWriter::new(std::fs::File::create(file)?);
+        let mut got = 0u64;
+        let status = exchange(url, &[], None, timeout, Redirects::SecureOnly, &mut |chunk| {
+            got += chunk.len() as u64;
+            if got > max {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "download longer than listed",
+                ));
+            }
+            std::io::Write::write_all(&mut out, chunk)?;
+            progress(got);
+            Ok(())
+        })?;
+        std::io::Write::flush(&mut out)?;
+        if status != OK {
+            return Err(std::io::Error::other(format!("the server answered {status}")));
+        }
+        Ok(got)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(file);
+    }
+    result
+}
+
+/// HTTP's "OK".
+const OK: u16 = 200;
+
+/// One request and its answer: the status, the body given to `sink` chunk by chunk.
+fn exchange(
+    url: &str,
+    headers: &[(String, String)],
+    body: Option<&str>,
+    timeout: Duration,
+    redirects: Redirects,
+    sink: &mut dyn FnMut(&[u8]) -> std::io::Result<()>,
+) -> std::io::Result<u16> {
     let p = parts(url).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "not an http(s) URL"))?;
     let verb = if body.is_some() { "POST" } else { "GET" };
     tracing::debug!(host = %p.host, path = %p.path, verb, "http request");
@@ -120,10 +202,14 @@ pub fn send(
             std::ptr::null(),
             flags,
         ))?;
+        let policy = match redirects {
+            Redirects::Never => WINHTTP_OPTION_REDIRECT_POLICY_NEVER,
+            Redirects::SecureOnly => WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP,
+        };
         WinHttpSetOption(
             Some(request.0),
             WINHTTP_OPTION_REDIRECT_POLICY,
-            Some(&WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes()),
+            Some(&policy.to_ne_bytes()),
         )
         .map_err(io)?;
         let lines: String = headers.iter().map(|(n, v)| format!("{n}: {v}\r\n")).collect();
@@ -156,7 +242,6 @@ pub fn send(
             std::ptr::null_mut(),
         )
         .map_err(io)?;
-        let mut out = Vec::new();
         let mut chunk = vec![0u8; READ_CHUNK];
         loop {
             let mut read = 0u32;
@@ -170,18 +255,9 @@ pub fn send(
             if read == 0 {
                 break;
             }
-            if out.len() + read as usize > MAX_BODY {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    "answer longer than Kabuk reads",
-                ));
-            }
-            out.extend_from_slice(&chunk[..read as usize]);
+            sink(&chunk[..read as usize])?;
         }
-        Ok(Response {
-            status: u16::try_from(status).unwrap_or(0),
-            body: String::from_utf8_lossy(&out).into_owned(),
-        })
+        Ok(u16::try_from(status).unwrap_or(0))
     }
 }
 
@@ -320,6 +396,24 @@ mod tests {
         let r = send(&format!("http://127.0.0.1:{port}/"), &[], None, Duration::from_secs(10)).unwrap();
         assert_eq!(r.body.len(), MAX_BODY, "just as long is read");
         got.join().unwrap();
+    }
+
+    /// Plugins (DECISIONS D111): only an https address is downloaded; a download longer
+    /// than allowed is an error and leaves no file behind.
+    #[test]
+    fn a_download_is_https_only_and_bounded() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("x.zip");
+        let e = download(
+            "http://127.0.0.1:1/x.zip",
+            &file,
+            10,
+            Duration::from_secs(1),
+            &mut |_| {},
+        )
+        .unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(!file.exists());
     }
 
     #[test]

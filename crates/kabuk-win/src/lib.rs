@@ -31,6 +31,7 @@ pub mod notifications;
 pub mod package;
 pub mod picture;
 pub mod pipe;
+pub mod plugins;
 pub mod power;
 pub mod privacy;
 pub mod process;
