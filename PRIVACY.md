@@ -13,7 +13,7 @@ To do its work Kabuk reads, on your computer only:
 - how many notifications you have, for its bar;
 - what is playing, the volume, the battery, the network and the processor and memory use, for its bar.
 
-It writes its settings (`%APPDATA%\kabuk\kabuk.toml`), its state and its logs (`%LOCALAPPDATA%\kabuk`) to your computer. The logs say what Kabuk did, for finding faults; they stay on your computer and are never sent. While Kabuk runs it may set Windows' cursors, screen saver, wallpaper and colours to follow its look (each can be turned off in its settings), and puts them back when it exits.
+It writes its settings (`%APPDATA%\kabuk\kabuk.toml`), its state and its logs (`%LOCALAPPDATA%\kabuk`) to your computer. The bar's drawer keeps the list of the files dropped on it there, and a copy of what has no file of its own (a picture dragged from a browser) until a day after it left the drawer. The logs say what Kabuk did, for finding faults; they stay on your computer and are never sent. While Kabuk runs it may set Windows' cursors, screen saver, wallpaper and colours to follow its look (each can be turned off in its settings), and puts them back when it exits.
 
 ## When Kabuk uses the internet
 

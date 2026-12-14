@@ -8,6 +8,14 @@ No open decisions.
 
 ## Decided and proposed
 
+### D112 · A drawer on the bar for files on their way — Decided (2026-12-14)
+Asked for by the user: a file was put on the desktop only to be dragged from there to somewhere else. A drawer on the bar takes it instead: drop files on its icon, rest the mouse on the icon and the drawer opens, drag them out to wherever they are wanted.
+- **It holds references, not files.** A dropped file stays in its folder; the drawer only remembers it (`%LOCALAPPDATA%\kabuk\drawer.json`, kept over a restart). So a drop is never a move, and emptying the drawer deletes nothing. What has no lasting place of its own (a browser's picture, a mail's attachment, a file in the temp folder that its program deletes after the drag) is kept in `%LOCALAPPDATA%\kabuk\drawer\` and cleared a day after it left the drawer. Contents that a drag carries are read while the bar waits, so above 64 MB they are refused.
+- **A file that was taken leaves the drawer.** Where it is dropped decides whether it is copied or moved, as with a drag from File Explorer. Dropped back on the drawer it stays. A file that was moved or deleted meanwhile leaves by itself, unless its whole folder is out of reach (a drive taken out).
+- **On every monitor's bar**, so a file never has far to go; an auto-hiding bar comes in for a drag.
+- **The hover opens it without taking the keyboard**; a click opens it with it (the arrows, Enter opens the file, Delete takes it out of the drawer). With several files the first line drags all of them.
+- Rejected: moving the files into a folder of Kabuk's (a crash or an uninstall could take them along), and a setting to keep files after they are taken (one more choice; drop them back instead).
+
 ### D111 · Plugins are programs of their own; the first is the file manager, a fork of rustyfiles — Decided (2026-12-13)
 Asked for by the user: a plugin mechanism, with a file manager as a plugin and Kabuk's looks for it. A plugin is a program of its own that Kabuk installs, starts and gives its look to; nothing is loaded into Kabuk or into any other program (CLAUDE.md's safety rule), so a plugin's crash, licence and updates stay its own. This is how rustyfiles' own add-ons work, and it is the model taken.
 - **Where they come from:** `plugins.json` in Kabuk's repository lists each plugin's version, licence, source and, for each processor, a zip's address, size and SHA-256. Settings › Plugins asks for the list only when the user clicks; a zip whose SHA-256 is not the listed one is not installed, nor one holding a path that leaves its folder (`kabuk_core::plugins`). GitHub's release files are served from another host, so a download follows redirects from HTTPS to HTTPS only; it carries no key.

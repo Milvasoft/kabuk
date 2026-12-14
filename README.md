@@ -32,7 +32,7 @@ When nothing changes, Kabuk doesn't draw. The clock wakes once a minute. Kabuk c
 
 ## What you see
 
-Each monitor gets a bar. It shows your workspaces, pinned and open apps (with jump lists on right click), the tray, the clock and date, volume, network, battery, keyboard language, media, and some live numbers: CPU, RAM, GPU temperature and network speed. You can turn off any of these. Clicking the network, the volume or the clock opens Kabuk's own panels instead of Windows' flyouts.
+Each monitor gets a bar. It shows your workspaces, pinned and open apps (with jump lists on right click), the tray, the clock and date, volume, network, battery, keyboard language, media, and some live numbers: CPU, RAM, GPU temperature and network speed. You can turn off any of these. The bar also has a drawer: drop files on it and drag them out later, instead of parking them on the desktop. Clicking the network, the volume or the clock opens Kabuk's own panels instead of Windows' flyouts.
 
 Windows tile as they open. The default layout is dwindle (each new window splits the space). Master-and-stack is one key away, and any workspace can also be all floating. Drag a window by its title and it floats. Hold Alt and you can move a window with the left button or resize it with the right, grabbing it anywhere. Dialogs, splash screens and windows that can't be resized float by themselves, so they don't break the layout. Programs running as administrator float too, since Kabuk can't move them.
 
