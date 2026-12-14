@@ -65,6 +65,9 @@ mod apps_host;
 mod battery_host;
 #[path = "calendar_host.rs"]
 mod calendar_host;
+#[path = "drawer_host.rs"]
+mod drawer_host;
+pub use drawer_host::MSG_TEST_DRAWER;
 #[path = "cursors_host.rs"]
 pub mod cursors_host;
 #[path = "gesture_host.rs"]
@@ -242,6 +245,9 @@ mod timer {
     pub const ISLAND_LEAVE: usize = 43;
     /// A passing event on Damla's island has had its time.
     pub const ISLAND_EVENT: usize = 44;
+    /// The mouse rested on the drawer's icon: it opens; or left the drawer: it closes.
+    pub const DRAWER_OPEN: usize = 46;
+    pub const DRAWER_HIDE: usize = 47;
 }
 
 /// An auto-hiding bar (SPEC §2.1): how much of it stays on screen for the mouse to reach
@@ -272,16 +278,20 @@ fn pushes(who: Peeker, config: &config::Config) -> bool {
     }
 }
 
-/// `window` told of drags over it (D86); a window that cannot be (no OLE) works as before.
-fn drag_watch(window: kabuk_win::window::Hwnd) -> Option<kabuk_win::droptarget::DragWatch> {
-    kabuk_win::droptarget::DragWatch::register(window, MSG_DRAG)
+/// `window` told of drags over it (D86), taking files where `drops` says (D112); a window
+/// that cannot be (no OLE) works as before.
+fn drag_watch(
+    window: kabuk_win::window::Hwnd,
+    drops: Option<Box<dyn kabuk_win::droptarget::Drops>>,
+) -> Option<kabuk_win::droptarget::DragWatch> {
+    kabuk_win::droptarget::DragWatch::register(window, MSG_DRAG, drops)
         .map_err(|e| tracing::warn!(error = %e, "drags over the bar not seen"))
         .ok()
 }
 /// A volume key the keyboard hook took (`wparam`: its [`kabuk_win::keyhook::VolumeKey`]).
 const MSG_VOLUME_KEY: u32 = msgloop::msg::APP + 42;
-/// A drag over a bar or the dock (`wparam`: [`kabuk_win::droptarget::OVER`] with the
-/// screen point in `lparam`, or [`kabuk_win::droptarget::LEFT`]; D86).
+/// A drag over a bar or the dock (`wparam`: [`kabuk_win::droptarget::OVER`] or
+/// [`kabuk_win::droptarget::TAKEN`] with the screen point in `lparam`, or [`kabuk_win::droptarget::LEFT`]; D86).
 const MSG_DRAG: u32 = msgloop::msg::APP + 55;
 /// A game holding game mode was closed, hidden or minimised: game mode looked at again (D87).
 const MSG_GAME_GONE: u32 = msgloop::msg::APP + 57;
@@ -894,6 +904,8 @@ struct Shared {
     /// Where the window manager was last told the apps' icons are.
     icons_sent: Vec<(u64, kabuk_core::state::Rect)>,
     app_preview: Option<app_preview_host::AppPreview>,
+    /// The drawer (D112).
+    drawer: drawer_host::DrawerState,
     /// The bar whose app the previews wait for.
     preview_bar: usize,
     /// The app clicked last: its previews wait until the mouse leaves it (as Windows'
@@ -1221,6 +1233,7 @@ impl BarManager {
                 app_slides: Vec::new(),
                 icons_sent: Vec::new(),
                 app_preview: None,
+                drawer: drawer_host::DrawerState::default(),
                 preview_bar: 0,
                 preview_held: None,
                 drag_rest: None,
@@ -1854,6 +1867,8 @@ impl Shared {
                         self.step_aside_for_fullscreen();
                     }
                     timer::APP_PREVIEW_HIDE => self.hide_app_preview(),
+                    timer::DRAWER_OPEN => self.drawer_open_due(),
+                    timer::DRAWER_HIDE => self.close_drawer(),
                     timer::APP_PREVIEW_CLOSING => self.preview_closing_due(),
                     timer::DRIFT => self.drift_step(false),
                     timer::AUTOHIDE => self.autohide_due(),
@@ -2111,6 +2126,18 @@ impl Shared {
                 self.app_grid_pictures_arrived();
                 Some(0)
             }
+            drawer_host::MSG_DROPPED => {
+                self.drawer_dropped();
+                Some(0)
+            }
+            drawer_host::MSG_PICTURES => {
+                self.drawer_pictures_arrived();
+                Some(0)
+            }
+            drawer_host::MSG_LOOKED => {
+                self.drawer_looked();
+                Some(0)
+            }
             apps_host::MSG_APP_PICTURES => {
                 self.app_pictures_arrived();
                 Some(0)
@@ -2198,6 +2225,16 @@ impl Shared {
                     self.open_tray_panel(b, false);
                 } else {
                     self.close_tray_panel();
+                }
+                Some(0)
+            }
+            #[cfg(feature = "integration")]
+            MSG_TEST_DRAWER => {
+                if m.wparam == 1 {
+                    let b = self.bars.iter().position(|b| b.primary)?;
+                    self.open_drawer(b, false);
+                } else {
+                    self.close_drawer();
                 }
                 Some(0)
             }
@@ -2308,6 +2345,7 @@ impl Shared {
         // The app menus' names and ids, read ahead (it takes a few hundred ms).
         timed("refresh_installed_apps", kabuk_win::shellitems::refresh_installed_apps);
         timed("create_app_grid", || self.create_app_grid());
+        timed("start_drawer", || self.start_drawer());
         if std::mem::take(&mut self.restarted) {
             self.notify(crate::notify::Notice::Restarted);
         }
@@ -2872,7 +2910,7 @@ impl Shared {
         };
         tracing::info!(device = %monitor.device, ?edge, ?strip, ?rect, "dock placed");
         Ok(Dock {
-            _drag: drag_watch(window.hwnd()),
+            _drag: drag_watch(window.hwnd(), None),
             window,
             surface,
             appbar,
@@ -3455,6 +3493,14 @@ impl Shared {
             _ => None,
         };
         self.hover_app(index, app);
+        self.drawer_hover(index, matches!(hit, Some((view::hit::DRAWER, _))));
+    }
+
+    /// The part of the bar of monitor `device` at screen point (x, y).
+    fn bar_part_at(&self, device: &str, (x, y): (i32, i32)) -> Option<(&'static str, u32)> {
+        let index = self.bars.iter().position(|b| b.monitor.device == device)?;
+        let r = self.bars[index].window.hwnd().window_rect()?;
+        self.hit(index, x - r.left, y - r.top)
     }
 
     /// A genie may come soon (the mouse is on an app): its renderer is made ahead, at
@@ -4302,7 +4348,8 @@ impl Shared {
         // setting had none, so blur looked as none).
         self.set_backdrop(window.hwnd());
         tracing::info!(device = %monitor.device, dpi = monitor.dpi, ?rect, "bar placed");
-        let drag = drag_watch(window.hwnd());
+        let drops = self.drops_into_drawer(drawer_host::Place::Icon(monitor.device.clone()));
+        let drag = drag_watch(window.hwnd(), drops);
         Ok(Bar {
             cut: Vec::new(),
             glass: None,
@@ -4572,6 +4619,7 @@ impl Shared {
             || self.app_menu.is_some()
             || self.media_card.is_some()
             || self.app_preview.is_some()
+            || self.drawer_open()
             || self.bar_keys_on()
     }
 
@@ -4687,17 +4735,25 @@ impl Shared {
         let index = self.bars.iter().position(|b| b.monitor.device == device)?;
         match m.id {
             MSG_DRAG => {
-                let app = (m.wparam == kabuk_win::droptarget::OVER)
+                let over = m.wparam != kabuk_win::droptarget::LEFT;
+                let app = over
                     .then(|| {
-                        let (x, y) = kabuk_win::droptarget::unpack(m.lparam);
-                        let r = self.bars[index].window.hwnd().window_rect()?;
-                        match self.hit(index, x - r.left, y - r.top) {
+                        let at = kabuk_win::droptarget::unpack(m.lparam);
+                        match self.bar_part_at(device, at) {
                             Some((view::hit::APP, i)) => usize::try_from(i).ok(),
                             _ => None,
                         }
                     })
                     .flatten();
                 self.drag_over_app(app);
+                self.drag_over_drawer(m.wparam == kabuk_win::droptarget::TAKEN);
+                // An auto-hiding bar comes in for a drag as for the mouse: its drawer and
+                // its apps are what the drag is after.
+                if over {
+                    self.edge_reached(Peeker::Bar(index));
+                } else {
+                    self.edge_left(Peeker::Bar(index));
+                }
                 Some(0)
             }
             MSG_APPBAR => {
@@ -4929,6 +4985,11 @@ impl Shared {
         if !matches!(hit, Some((view::hit::TRAY_MORE, _))) {
             self.close_tray_panel();
         }
+        if let (Click::Left, Some((view::hit::DRAWER, _))) = (button, hit) {
+            self.toggle_drawer(index);
+            return;
+        }
+        self.close_drawer();
         if let Some((view::hit::TRAY, i)) = hit {
             let (sx, sy) = (self.bars[index].rect.x + x, self.bars[index].rect.y + y);
             self.tray_click(usize::try_from(i).unwrap_or(usize::MAX), button, sx, sy);
@@ -5131,6 +5192,7 @@ impl Shared {
             battery: self.live.battery,
             keyboard: self.live.keyboard.clone(),
             privacy: kabuk_core::privacy::kinds(&self.live.privacy),
+            drawer: self.drawer_mark(),
             keyboard_on: self.keyboard_on(device),
         }
     }

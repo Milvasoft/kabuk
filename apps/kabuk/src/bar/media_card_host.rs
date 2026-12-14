@@ -76,6 +76,7 @@ impl Shared {
     pub(super) fn open_media_card(&mut self, bar: usize, activate: bool, animate: bool) {
         self.hide_tooltip();
         self.close_tray_panel();
+        self.close_drawer();
         self.close_power_menu();
         self.close_app_menu();
         self.close_volume_panel();

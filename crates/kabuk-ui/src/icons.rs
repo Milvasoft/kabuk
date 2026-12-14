@@ -18,6 +18,7 @@ pub const ICONS: &[(&str, &str)] = &[
     ("cpu", include_str!("../../../assets/icons/cpu.svg")),
     ("cube", include_str!("../../../assets/icons/cube.svg")),
     ("down", include_str!("../../../assets/icons/down.svg")),
+    ("drawer", include_str!("../../../assets/icons/drawer.svg")),
     ("eth", include_str!("../../../assets/icons/eth.svg")),
     ("file", include_str!("../../../assets/icons/file.svg")),
     ("folder", include_str!("../../../assets/icons/folder.svg")),

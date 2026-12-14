@@ -162,6 +162,7 @@ mod-battery = Battery
 mod-keyboard = Keyboard language
 mod-privacy = Privacy indicators
 mod-quick-settings = Quick settings
+mod-drawer = Drawer
 mod-calendar = Calendar and notifications
 mod-show-desktop = Show desktop
 net-wifi = Wi-Fi

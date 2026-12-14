@@ -77,11 +77,11 @@ fn block(files: &[(&str, bool, Option<u64>)]) -> Vec<u8> {
     for (name, folder, size) in files {
         let mut d = FILEDESCRIPTORW::default();
         if *folder {
-            d.dwFlags |= FD_ATTRIBUTES.0.cast_unsigned();
+            d.dwFlags |= FD_ATTRIBUTES.0 as u32;
             d.dwFileAttributes = DIRECTORY;
         }
         if let Some(s) = size {
-            d.dwFlags |= FD_FILESIZE.0.cast_unsigned();
+            d.dwFlags |= FD_FILESIZE.0 as u32;
             d.nFileSizeLow = *s as u32;
             d.nFileSizeHigh = (*s >> 32) as u32;
         }
@@ -131,7 +131,7 @@ fn global(bytes: &[u8]) -> STGMEDIUM {
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), GlobalLock(h).cast(), bytes.len());
         let _ = GlobalUnlock(h);
         STGMEDIUM {
-            tymed: TYMED_HGLOBAL.0.cast_unsigned(),
+            tymed: TYMED_HGLOBAL.0 as u32,
             u: STGMEDIUM_0 { hGlobal: h },
             ..Default::default()
         }
@@ -155,7 +155,7 @@ impl IDataObject_Impl for Source_Impl {
         // SAFETY: the stream copies the bytes.
         let stream = unsafe { SHCreateMemStream(Some(bytes)) };
         Ok(STGMEDIUM {
-            tymed: TYMED_ISTREAM.0.cast_unsigned(),
+            tymed: TYMED_ISTREAM.0 as u32,
             u: STGMEDIUM_0 {
                 pstm: std::mem::ManuallyDrop::new(stream),
             },

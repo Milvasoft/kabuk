@@ -876,6 +876,8 @@ pub struct Modules {
     /// The quick settings button: Wi-Fi, Bluetooth, airplane mode, brightness, volume
     /// (D88).
     pub quick_settings: bool,
+    /// The drawer files are dropped into and taken out of (D112).
+    pub drawer: bool,
 }
 
 impl Default for Modules {
@@ -902,6 +904,7 @@ impl Default for Modules {
             show_desktop: true,
             calendar: true,
             quick_settings: true,
+            drawer: true,
         }
     }
 }

@@ -80,6 +80,7 @@ impl Shared {
 
     pub(super) fn open_tray_panel(&mut self, bar: usize, activate: bool) {
         self.hide_tooltip();
+        self.close_drawer();
         self.close_app_menu();
         self.close_power_menu();
         self.close_volume_panel();

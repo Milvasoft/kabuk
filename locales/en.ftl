@@ -76,6 +76,10 @@ qs-hours-minutes = { $hours } h { $minutes } min
 bar-ram = { $value }G
 bar-temp = { $value }°
 bar-tray-more = +{ $value }
+# The drawer's panel (DECISIONS D112).
+drawer-empty = Drop files here, take them out later
+drawer-all = Drag all ({ $count })
+drawer-clear = Empty
 
 ## Konsol names its first workspaces like tmux windows (from the design page's CSS).
 

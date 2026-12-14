@@ -38,7 +38,7 @@ fn format(id: u16, index: i32, tymed: i32) -> FORMATETC {
         ptd: std::ptr::null_mut(),
         dwAspect: DVASPECT_CONTENT.0,
         lindex: index,
-        tymed: tymed.cast_unsigned(),
+        tymed: tymed as u32,
     }
 }
 
@@ -57,7 +57,7 @@ impl Medium {
     }
 
     fn is(&self, tymed: i32) -> bool {
-        self.0.tymed == tymed.cast_unsigned()
+        self.0.tymed == tymed as u32
     }
 
     /// The block's bytes, when it is one.
@@ -116,7 +116,7 @@ fn carried_in(block: &[u8]) -> Vec<Carried> {
             let (high, low) = (d.nFileSizeHigh, d.nFileSizeLow);
             let name = d.cFileName;
             let len = name.iter().position(|c| *c == 0).unwrap_or(name.len());
-            let has = |flag: i32| flags & flag.cast_unsigned() != 0;
+            let has = |flag: i32| flags & flag as u32 != 0;
             Some(Carried {
                 name: kabuk_core::plugins::safe_relative(&String::from_utf16_lossy(&name[..len]))?,
                 folder: has(FD_ATTRIBUTES.0) && attributes & DIRECTORY != 0,

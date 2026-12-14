@@ -36,6 +36,20 @@ type Loaded = Arc<Mutex<Vec<(u64, String, u32, Option<Vec<u8>>)>>>;
 /// A load the worker was asked for: (generation, source, side in pixels).
 type Job = (u64, String, u32);
 
+/// Loads a source's picture at a side in pixels.
+type Load = fn(&str, u32) -> Option<Vec<u8>>;
+
+/// The shell's icon of a program, a shortcut or a packaged app.
+fn icon_of(source: &str, side: u32) -> Option<Vec<u8>> {
+    kabuk_win::icon::shell_item_icon_pixels(source, side)
+        .or_else(|| kabuk_win::icon::file_icon_pixels(std::path::Path::new(source), side))
+}
+
+/// What a file looks like (a photo), else its kind's icon.
+fn picture_of(source: &str, side: u32) -> Option<Vec<u8>> {
+    kabuk_win::icon::file_thumbnail_pixels(source, side).or_else(|| icon_of(source, side))
+}
+
 /// Loaded pictures by source, the ones asked for, and the worker.
 #[derive(Default)]
 pub struct Pictures {
@@ -59,11 +73,22 @@ impl Pictures {
     /// Starts the worker for `owner` (also its thread's name); it posts `message` to
     /// `control` whenever some pictures are done. Without a worker nothing is loaded.
     pub fn start(owner: &'static str, control: Hwnd, message: u32) -> Pictures {
-        Pictures::start_with(owner, control, message, RETRIES)
+        Pictures::start_with(owner, control, message, RETRIES, icon_of)
+    }
+
+    /// [`Pictures::start`] for files, each drawn as Explorer shows it: a photo as itself.
+    pub fn of_files(owner: &'static str, control: Hwnd, message: u32) -> Pictures {
+        Pictures::start_with(owner, control, message, RETRIES, picture_of)
     }
 
     /// [`Pictures::start`] trying a failed load again after each of `retries`.
-    fn start_with(owner: &'static str, control: Hwnd, message: u32, retries: &'static [Duration]) -> Pictures {
+    fn start_with(
+        owner: &'static str,
+        control: Hwnd,
+        message: u32,
+        retries: &'static [Duration],
+        load: Load,
+    ) -> Pictures {
         let done = Loaded::default();
         let generation = Arc::new(AtomicU64::new(0));
         let (tx, rx) = mpsc::channel::<Job>();
@@ -103,8 +128,7 @@ impl Pictures {
                     if gen != current.load(Ordering::Relaxed) {
                         continue;
                     }
-                    let px = kabuk_win::icon::shell_item_icon_pixels(&source, side)
-                        .or_else(|| kabuk_win::icon::file_icon_pixels(std::path::Path::new(&source), side));
+                    let px = load(&source, side);
                     if px.is_none() {
                         if let Some(after) = retries.get(tries) {
                             tracing::debug!(owner, source = %source, tries, "picture not loaded; trying again");
@@ -292,7 +316,7 @@ mod tests {
         let window =
             msgloop::MessageWindow::new("Kabuk.Test.PicturesLater", "", |m| (m.id == MSG).then_some(0)).unwrap();
         let store = Images::default();
-        let mut p = Pictures::start_with("test-later", window.hwnd(), MSG, QUICK);
+        let mut p = Pictures::start_with("test-later", window.hwnd(), MSG, QUICK, icon_of);
         let dir = std::env::temp_dir().join(format!("kabuk-pictures-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let program = dir.join("later.exe");
@@ -315,7 +339,7 @@ mod tests {
         let window =
             msgloop::MessageWindow::new("Kabuk.Test.PicturesNever", "", |m| (m.id == MSG).then_some(0)).unwrap();
         let store = Images::default();
-        let mut p = Pictures::start_with("test-never", window.hwnd(), MSG, QUICK);
+        let mut p = Pictures::start_with("test-never", window.hwnd(), MSG, QUICK, icon_of);
         let source = std::env::temp_dir()
             .join(format!("kabuk-no-such-program-{}.exe", std::process::id()))
             .to_string_lossy()

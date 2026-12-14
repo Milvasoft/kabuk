@@ -242,6 +242,7 @@ impl Shared {
         self.close_launcher();
         self.close_power_menu();
         self.close_tray_panel();
+        self.close_drawer();
         let view = self.wm.as_ref().map(wm::WmLink::view).unwrap_or_default();
         let level = self.motion_level();
         let fly = level == kabuk_ui::motion::Level::Full;

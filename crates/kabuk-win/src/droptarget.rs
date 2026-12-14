@@ -20,6 +20,8 @@ use crate::window::Hwnd;
 
 /// `wparam` of the message: a drag is over the window at the point in `lparam`.
 pub const OVER: usize = 1;
+/// `wparam` of the message: as [`OVER`], and a drop there would be taken.
+pub const TAKEN: usize = 2;
 /// `wparam` of the message: the drag left the window, or was dropped on it.
 pub const LEFT: usize = 0;
 
@@ -55,9 +57,9 @@ struct Target {
 }
 
 impl Target {
-    fn tell(&self, over: Option<&POINTL>) {
+    fn tell(&self, over: Option<(&POINTL, bool)>) {
         let (wparam, lparam) = match over {
-            Some(p) => (OVER, pack(p.x, p.y)),
+            Some((p, taken)) => (if taken { TAKEN } else { OVER }, pack(p.x, p.y)),
             None => (LEFT, 0),
         };
         let _ = post_message(
@@ -102,14 +104,14 @@ impl IDropTarget_Impl for Target_Impl {
     ) -> windows::core::Result<()> {
         self.files
             .set(self.drops.is_some() && data.as_ref().is_some_and(crate::dragfiles::brings_files));
-        self.tell(Some(pt));
-        self.answer(pt, effect);
+        let taken = self.answer(pt, effect);
+        self.tell(Some((pt, taken)));
         Ok(())
     }
 
     fn DragOver(&self, _keys: MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut DROPEFFECT) -> windows::core::Result<()> {
-        self.tell(Some(pt));
-        self.answer(pt, effect);
+        let taken = self.answer(pt, effect);
+        self.tell(Some((pt, taken)));
         Ok(())
     }
 
@@ -141,8 +143,8 @@ impl IDropTarget_Impl for Target_Impl {
     }
 }
 
-/// `window`'s drop target while it lives: `message` comes to the window with [`OVER`] and
-/// the point, or [`LEFT`]; files are taken where `drops` says, if given. Made on the window's own thread.
+/// `window`'s drop target while it lives: `message` comes to the window with [`OVER`] or
+/// [`TAKEN`] and the point, or [`LEFT`]; files are taken where `drops` says, if given. Made on the window's own thread.
 pub struct DragWatch {
     window: Hwnd,
 }

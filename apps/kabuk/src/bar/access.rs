@@ -50,6 +50,7 @@ fn label_of(module: &str) -> Option<&'static str> {
         hit::PRIVACY => "mod-privacy",
         hit::SHOW_DESKTOP => "mod-show-desktop",
         hit::QUICK_SETTINGS => "mod-quick-settings",
+        hit::DRAWER => "mod-drawer",
         _ => return None,
     })
 }

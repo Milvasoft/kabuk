@@ -57,6 +57,7 @@ impl Shared {
             }),
             hit::STATS => self.figure(value, data),
             hit::APP => self.apps.list.get(i).map(|a| self.app_name(a)),
+            hit::DRAWER => (data.drawer.count > 0).then(|| data.drawer.count.to_string()),
             hit::TRAY => self.tray.visible().nth(i).map(|icon| icon.tip.clone()),
             hit::LAYOUT => Some(
                 self.i18n

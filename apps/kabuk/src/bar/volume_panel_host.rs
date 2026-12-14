@@ -155,6 +155,7 @@ impl Shared {
     ) {
         self.hide_tooltip();
         self.close_tray_panel();
+        self.close_drawer();
         self.close_power_menu();
         self.close_app_menu();
         self.close_network_panel();

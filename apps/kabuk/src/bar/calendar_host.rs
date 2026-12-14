@@ -134,6 +134,7 @@ impl Shared {
     fn open_calendar_panel(&mut self, bar: usize, anchor: (&'static str, u32), activate: bool) {
         self.hide_tooltip();
         self.close_tray_panel();
+        self.close_drawer();
         self.close_power_menu();
         self.close_app_menu();
         self.close_volume_panel();

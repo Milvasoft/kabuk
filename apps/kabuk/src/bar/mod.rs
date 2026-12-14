@@ -7,6 +7,7 @@ pub mod apps;
 pub mod bar_keys;
 pub mod calendar_panel;
 pub mod dock;
+pub mod drawer_panel;
 pub mod figures;
 pub mod geometry;
 pub mod island;

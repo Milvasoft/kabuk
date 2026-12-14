@@ -1245,6 +1245,7 @@ p { margin: 0; max-width: 66ch; }
   <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6"/></symbol>
   <symbol id="i-cam" viewBox="0 0 24 24"><rect x="3" y="6.5" width="13" height="11" rx="2"/><path d="M16 10.5l5-3v9l-5-3"/></symbol>
   <symbol id="i-loc" viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></symbol>
+  <symbol id="i-drawer" viewBox="0 0 24 24"><path d="M4 13l2.6-8h10.8L20 13v6H4z"/><path d="M4 13h5l1.2 2.5h3.6L15 13h5"/></symbol>
   <symbol id="i-qs" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
   <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
   <symbol id="i-bt" viewBox="0 0 24 24"><path d="M7 7.5l10 9-5 4.5V3l5 4.5-10 9"/></symbol>
@@ -1474,7 +1475,7 @@ p { margin: 0; max-width: 66ch; }
       monitors: "Monitörler", monitorsH: "Barın görüneceği monitörler", allMon: "Tümü", mainMon: "Sadece ana",
       autohide: "Otomatik gizle", autohideH: "Fare barın olduğu kenara gelince açılır",
       modules: "Barda gösterilenler", modulesH: "Kapattığın modül bardan hemen kalkar",
-      mod: { title: "Pencere başlığı", clock: "Saat", date: "Tarih", media: "Medya", cpu: "CPU", ram: "RAM", gpu: "GPU sıcaklığı", net: "Ağ hızı", vol: "Ses", tray: "Sistem tepsisi", notif: "Bildirimler", power: "Güç menüsü", network: "Ağ durumu", battery: "Pil", keyboard: "Klavye dili", privacy: "Gizlilik göstergeleri", quick_settings: "Hızlı ayarlar", calendar: "Takvim ve bildirimler", show_desktop: "Masaüstünü göster" },
+      mod: { title: "Pencere başlığı", clock: "Saat", date: "Tarih", media: "Medya", cpu: "CPU", ram: "RAM", gpu: "GPU sıcaklığı", net: "Ağ hızı", vol: "Ses", tray: "Sistem tepsisi", notif: "Bildirimler", power: "Güç menüsü", network: "Ağ durumu", battery: "Pil", keyboard: "Klavye dili", privacy: "Gizlilik göstergeleri", quick_settings: "Hızlı ayarlar", drawer: "Çekmece", calendar: "Takvim ve bildirimler", show_desktop: "Masaüstünü göster" },
       netWifi: "Wi-Fi", netEthernet: "Ethernet", netConnected: "Bağlı", netNoInternet: "Bağlı, internet yok", netSecured: "Güvenli", netOpen: "Açık ağ", netConnect: "Bağlan", netDisconnect: "Bağlantıyı kes", netKey: "Ağ güvenlik anahtarı", netCancel: "Vazgeç", netNone: "Bağlantı yok", netScanning: "Ağlar aranıyor…", netSettings: "Ağ ve internet ayarları",
       netConnecting: "Bağlanıyor…", netFailed: "Bağlanamadı", netKeyShort: "Anahtar 8 ile 63 karakter arasında olmalı", netWifiOff: "Wi-Fi kapalı", netNoNetworks: "Ağ bulunamadı",
       netLocation: "Windows, Wi-Fi ağlarının adlarını göstermek için konum izni istiyor", netLocationLink: "Konum ayarları",
@@ -1585,7 +1586,7 @@ p { margin: 0; max-width: 66ch; }
       monitors: "Monitors", monitorsH: "Monitors that show the bar", allMon: "All", mainMon: "Main only",
       autohide: "Auto-hide", autohideH: "Shows when the pointer reaches its edge",
       modules: "Shown on the bar", modulesH: "A module you turn off leaves the bar right away",
-      mod: { title: "Window title", clock: "Clock", date: "Date", media: "Media", cpu: "CPU", ram: "RAM", gpu: "GPU temperature", net: "Network speed", vol: "Volume", tray: "System tray", notif: "Notifications", power: "Power menu", network: "Network status", battery: "Battery", keyboard: "Keyboard language", privacy: "Privacy indicators", quick_settings: "Quick settings", calendar: "Calendar and notifications", show_desktop: "Show desktop" },
+      mod: { title: "Window title", clock: "Clock", date: "Date", media: "Media", cpu: "CPU", ram: "RAM", gpu: "GPU temperature", net: "Network speed", vol: "Volume", tray: "System tray", notif: "Notifications", power: "Power menu", network: "Network status", battery: "Battery", keyboard: "Keyboard language", privacy: "Privacy indicators", quick_settings: "Quick settings", drawer: "Drawer", calendar: "Calendar and notifications", show_desktop: "Show desktop" },
       netWifi: "Wi-Fi", netEthernet: "Ethernet", netConnected: "Connected", netNoInternet: "Connected, no internet", netSecured: "Secured", netOpen: "Open network", netConnect: "Connect", netDisconnect: "Disconnect", netKey: "Network security key", netCancel: "Cancel", netNone: "Not connected", netScanning: "Looking for networks…", netSettings: "Network and internet settings",
       netConnecting: "Connecting…", netFailed: "Couldn't connect", netKeyShort: "The key must be 8 to 63 characters", netWifiOff: "Wi-Fi is off", netNoNetworks: "No networks found",
       netLocation: "Windows asks for location access to show the names of Wi-Fi networks", netLocationLink: "Location settings",
@@ -1693,7 +1694,7 @@ p { margin: 0; max-width: 66ch; }
 
   const state = {
     dir: "a", pos: null, langSetting: "system", h12: false, mode: "dark",
-    modules: { title: true, clock: true, date: true, media: true, cpu: true, ram: true, gpu: true, net: true, vol: true, tray: true, notif: true, power: true, network: true, battery: true, keyboard: true, privacy: true, quick_settings: true, calendar: true, show_desktop: true },
+    modules: { title: true, clock: true, date: true, media: true, cpu: true, ram: true, gpu: true, net: true, vol: true, tray: true, notif: true, power: true, network: true, battery: true, keyboard: true, privacy: true, quick_settings: true, drawer: true, calendar: true, show_desktop: true },
     ws: 1, launcher: false, idle: false, gaming: false, accent: null, gap: null,
     saver: "milva", saverWait: 5, setPage: "look", dimAfter: 60, dimCustom: false,
     wall: { 1: "black", 2: "black" }, wallMon: "all", wallTab: "pick", wallBright: 60, wallImage: null, generated: [],
@@ -2050,6 +2051,7 @@ launcher   idle      Alt+Space
   }
   function indicatorsHtml(m) {
     const items = [
+      m.drawer ? `<span class="ind" data-m="drawer" title="${t("mod").drawer}">${icon("drawer")}</span>` : "",
       m.privacy ? `<span class="ind priv" data-m="privacy" title="${t("privMic")("Teams")}">${icon("mic")}</span>` : "",
       m.keyboard ? `<span class="ind kb" data-m="keyboard" title="${t("kbTitle")}">TR</span>` : "",
       m.network ? `<span class="ind" data-m="network" title="milva-5g">${icon("wifi")}</span>` : "",

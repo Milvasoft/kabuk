@@ -1,0 +1,641 @@
+//! The drawer on the bar thread (DECISIONS D112, asked for by the user: a file put on the
+//! desktop only to be taken from there to somewhere else). Files dropped on the bar's
+//! drawer icon, or on its open panel, wait in it ([`kabuk_core::drawer`]); the panel comes
+//! when the mouse rests on the icon (without the keyboard) or on a click (with it), and
+//! its rows are dragged out to wherever they are wanted. A file that was taken leaves the
+//! drawer. On the keyboard: the arrows, Enter opens the file, Delete takes it out.
+//!
+//! A drag out runs OLE's own message loop, so it starts in the window's procedure with
+//! nothing of [`Shared`] held: the bar goes on working meanwhile. The panel's window lives
+//! until that loop is over; closing it only hides it.
+
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::{Rc, Weak};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use kabuk_core::drawer::{self, Drawer};
+use kabuk_ui::geom::{Point, Scale};
+use kabuk_ui::node::Layout;
+use kabuk_ui::render::WindowSurface;
+use kabuk_win::droptarget::{self, DragWatch, Drops};
+use kabuk_win::msgloop::{self, msg, vk, Msg, PxRect, Window};
+use kabuk_win::window::Hwnd;
+
+use super::motion_host::Shown;
+use super::tooltip::{self, TIP};
+use super::view::hit;
+use super::{timer, Shared, MSG_DRAG};
+use crate::bar::drawer_panel::{self, Item, DRAWER};
+use crate::bar::pictures::Pictures;
+use crate::bar::popup_keys::{self, Step};
+
+const PANEL_CLASS: &str = "Kabuk.Drawer";
+/// Files were dropped into the drawer ([`DrawerState::dropped`]).
+pub(super) const MSG_DROPPED: u32 = msg::APP + 130;
+/// Pictures of its files are loaded.
+pub(super) const MSG_PICTURES: u32 = msg::APP + 131;
+/// Its files were looked for ([`DrawerState::gone`]).
+pub(super) const MSG_LOOKED: u32 = msg::APP + 132;
+/// Integration tests open the drawer on the primary bar (`wparam` 1) or close it (0).
+pub const MSG_TEST_DRAWER: u32 = msg::APP + 133;
+/// How long the mouse rests on the icon before the drawer opens, and how long it may be
+/// off both before it closes.
+const OPEN_AFTER: Duration = Duration::from_millis(150);
+const GRACE: Duration = Duration::from_millis(350);
+/// How far the mouse moves with the button down before a row is dragged (DIPs).
+const DRAG_SLOP: f32 = 5.0;
+
+struct Panel {
+    /// Goes before the window it watches.
+    _drops: Option<DragWatch>,
+    shown: Shown,
+    layout: Layout,
+    scale: Scale,
+    bar: usize,
+    /// Opened by a click: it has the keyboard and stays until a click elsewhere.
+    pinned: bool,
+    /// The first file shown, and the one the keyboard is on.
+    first: usize,
+    selected: Option<u32>,
+    /// The button went down here, on these files.
+    press: Option<((i32, i32), Vec<PathBuf>)>,
+}
+
+#[derive(Default)]
+pub(super) struct DrawerState {
+    held: Drawer,
+    pictures: Pictures,
+    side: u32,
+    panel: Option<Panel>,
+    /// A drag that would be taken is over the icon.
+    over: bool,
+    /// The bar whose icon the mouse is on.
+    bar: usize,
+    /// What was dropped, until the control window takes it.
+    dropped: Rc<RefCell<Vec<PathBuf>>>,
+    /// Files found gone from their folders.
+    gone: Arc<Mutex<Vec<PathBuf>>>,
+    /// Files to drag once nothing of the state is held, and while they are dragged.
+    to_drag: Option<Vec<PathBuf>>,
+    dragging: bool,
+    /// The dragged files were dropped back into the drawer.
+    back: bool,
+}
+
+/// What of a bar takes dropped files.
+#[derive(Clone)]
+pub(super) enum Place {
+    /// The drawer's icon on the bar of this monitor.
+    Icon(String),
+    /// All of the drawer's panel.
+    Panel,
+}
+
+struct Into {
+    shared: Weak<RefCell<Shared>>,
+    control: Option<Hwnd>,
+    place: Place,
+    folder: PathBuf,
+    dropped: Rc<RefCell<Vec<PathBuf>>>,
+}
+
+impl Drops for Into {
+    fn takes(&self, x: i32, y: i32) -> bool {
+        match &self.place {
+            Place::Panel => true,
+            Place::Icon(device) => self.shared.upgrade().is_some_and(|rc| {
+                rc.try_borrow()
+                    .is_ok_and(|s| s.bar_part_at(device, (x, y)).is_some_and(|(m, _)| m == hit::DRAWER))
+            }),
+        }
+    }
+
+    fn folder(&self) -> PathBuf {
+        self.folder.clone()
+    }
+
+    fn dropped(&self, files: Vec<PathBuf>) {
+        self.dropped.borrow_mut().extend(files);
+        post(self.control, MSG_DROPPED);
+    }
+}
+
+fn post(control: Option<Hwnd>, id: u32) {
+    if let Some(c) = control {
+        let _ = msgloop::post_message(
+            c,
+            Msg {
+                id,
+                wparam: 0,
+                lparam: 0,
+            },
+        );
+    }
+}
+
+fn source_of(file: &Path) -> String {
+    file.to_string_lossy().into_owned()
+}
+
+impl Shared {
+    fn drawer_dir(&self) -> Option<PathBuf> {
+        self.state.path().parent().map(Path::to_path_buf)
+    }
+
+    /// Reads what the drawer held when Kabuk last ran (late in the start).
+    pub(super) fn start_drawer(&mut self) {
+        let Some(dir) = self.drawer_dir() else { return };
+        self.drawer.held = Drawer::load(&dir);
+        if let Some(control) = self.control.as_ref().map(Window::hwnd) {
+            self.drawer.pictures = Pictures::of_files("drawer", control, MSG_PICTURES);
+        }
+        let held = self.drawer.held.clone();
+        std::thread::spawn(move || drawer::sweep(&dir, &held));
+        self.look_for_drawer_files();
+    }
+
+    /// The count on its icon, and whether a drag it would take is over it.
+    pub(super) fn drawer_mark(&self) -> super::view::DrawerMark {
+        super::view::DrawerMark {
+            count: self.drawer.held.files.len(),
+            over: self.drawer.over,
+        }
+    }
+
+    /// Takes the files dropped at `place` into the drawer.
+    pub(super) fn drops_into_drawer(&self, place: Place) -> Option<Box<dyn Drops>> {
+        Some(Box::new(Into {
+            shared: self.me.clone(),
+            control: self.control.as_ref().map(Window::hwnd),
+            place,
+            folder: drawer::own_dir(&self.drawer_dir()?),
+            dropped: self.drawer.dropped.clone(),
+        }))
+    }
+
+    /// A drag moved over a bar: its icon lights up while the drawer would take it.
+    pub(super) fn drag_over_drawer(&mut self, taken: bool) {
+        if std::mem::replace(&mut self.drawer.over, taken) != taken {
+            self.render_all(false);
+        }
+    }
+
+    /// Files were dropped: into the drawer, or, dragged out of it, back.
+    pub(super) fn drawer_dropped(&mut self) {
+        let files = std::mem::take(&mut *self.drawer.dropped.borrow_mut());
+        if files.is_empty() {
+            return;
+        }
+        if self.drawer.dragging {
+            self.drawer.back = true;
+            return;
+        }
+        tracing::info!(files = files.len(), "files put in the drawer");
+        for f in &files {
+            // It may be another file under the same name.
+            self.drawer.pictures.forget(&source_of(f));
+        }
+        self.drawer.held.add(&files);
+        if let Some(p) = self.drawer.panel.as_mut() {
+            p.first = 0;
+            p.selected = None;
+        }
+        self.drawer_changed();
+    }
+
+    /// Saved, and drawn on the bars and in an open panel.
+    fn drawer_changed(&mut self) {
+        if let Some(dir) = self.drawer_dir() {
+            if let Err(e) = self.drawer.held.save(&dir) {
+                tracing::warn!(error = %e, "the drawer's list not saved");
+            }
+        }
+        self.render_all(false);
+        self.draw_drawer();
+    }
+
+    fn take_out_of_drawer(&mut self, files: &[PathBuf]) {
+        if self.drawer.held.remove(files) {
+            tracing::info!(files = files.len(), "files left the drawer");
+            self.drawer_changed();
+        }
+    }
+
+    /// Looks, off this thread (a network drive may take seconds), for files moved or
+    /// deleted meanwhile: they leave the drawer.
+    fn look_for_drawer_files(&self) {
+        let files = self.drawer.held.files.clone();
+        if files.is_empty() {
+            return;
+        }
+        let (out, control) = (self.drawer.gone.clone(), self.control.as_ref().map(Window::hwnd));
+        std::thread::spawn(move || {
+            let gone: Vec<PathBuf> = files.into_iter().filter(|f| drawer::is_gone(f, Path::exists)).collect();
+            if gone.is_empty() {
+                return;
+            }
+            if let Ok(mut o) = out.lock() {
+                o.extend(gone);
+            }
+            post(control, MSG_LOOKED);
+        });
+    }
+
+    pub(super) fn drawer_looked(&mut self) {
+        let gone = self
+            .drawer
+            .gone
+            .lock()
+            .map(|mut g| std::mem::take(&mut *g))
+            .unwrap_or_default();
+        self.take_out_of_drawer(&gone);
+    }
+
+    pub(super) fn drawer_open(&self) -> bool {
+        self.drawer.panel.is_some()
+    }
+
+    /// The mouse is on the drawer's icon of bar `bar`, or on none: the panel comes after a
+    /// moment, or goes a moment after the mouse left both.
+    pub(super) fn drawer_hover(&mut self, bar: usize, on: bool) {
+        self.kill(timer::DRAWER_OPEN);
+        let timer = match (&self.drawer.panel, on) {
+            (None, true) => {
+                self.drawer.bar = bar;
+                Some((timer::DRAWER_OPEN, OPEN_AFTER))
+            }
+            (Some(_), true) => {
+                self.kill(timer::DRAWER_HIDE);
+                None
+            }
+            (Some(p), false) if !p.pinned => Some((timer::DRAWER_HIDE, GRACE)),
+            _ => None,
+        };
+        if let (Some((id, after)), Some(c)) = (timer, &self.control) {
+            c.set_timer(id, after);
+        }
+    }
+
+    pub(super) fn drawer_open_due(&mut self) {
+        self.kill(timer::DRAWER_OPEN);
+        self.open_drawer(self.drawer.bar, false);
+    }
+
+    /// A click on the icon: opens it with the keyboard, or closes it. One the mouse
+    /// opened stays.
+    pub(super) fn toggle_drawer(&mut self, bar: usize) {
+        self.kill(timer::DRAWER_OPEN);
+        match self.drawer.panel.as_mut() {
+            Some(p) if p.pinned => self.close_drawer(),
+            Some(p) => {
+                p.pinned = true;
+                p.shown.window().activate();
+            }
+            None => self.open_drawer(bar, true),
+        }
+    }
+
+    pub(super) fn close_drawer(&mut self) {
+        self.kill(timer::DRAWER_OPEN);
+        self.kill(timer::DRAWER_HIDE);
+        if self.drawer.dragging {
+            // Its window's procedure is running the drag.
+            if let Some(p) = &self.drawer.panel {
+                p.shown.window().hide();
+            }
+            return;
+        }
+        if let Some(p) = self.drawer.panel.take() {
+            drop(p._drops);
+            self.retire(Some(p.shown));
+            tracing::debug!("drawer closed");
+        }
+    }
+
+    pub(super) fn open_drawer(&mut self, bar: usize, pinned: bool) {
+        if self.drawer.panel.is_some() || self.drawer.dragging {
+            return;
+        }
+        self.hide_tooltip();
+        self.close_tray_panel();
+        self.close_app_menu();
+        self.close_power_menu();
+        self.close_volume_panel();
+        self.close_quick_panel();
+        self.close_calendar_panel();
+        self.close_privacy_panel();
+        self.close_keyboard_panel();
+        self.close_network_panel();
+        self.close_media_card();
+        let weak = self.me.clone();
+        let window = match Window::input_surface(PANEL_CLASS, "", PxRect::default(), move |m| drawer_proc(&weak, m)) {
+            Ok(w) => w,
+            Err(e) => {
+                tracing::warn!(error = %e, "drawer window failed");
+                return;
+            }
+        };
+        let Some(scale) = self.bars.get(bar).map(|b| b.scale) else {
+            return;
+        };
+        let layout = self.drawer_layout(scale, 0, None);
+        let Some(rect) = self.drawer_rect(bar, &layout) else {
+            return;
+        };
+        window.set_rect(rect);
+        let mut surface = WindowSurface::new(&self.gpu, window.hwnd().0 as isize, rect.w as u32, rect.h as u32)
+            .map_err(|e| tracing::warn!(error = %e, "drawer surface failed"))
+            .ok();
+        if let Some(s) = surface.as_mut() {
+            if let Err(e) = s.render(&self.gpu, &layout, &self.look.palette, scale, (0.0, 0.0), None) {
+                tracing::warn!(error = %e, "drawer not drawn");
+            }
+        }
+        let drops = DragWatch::register(window.hwnd(), MSG_DRAG, self.drops_into_drawer(Place::Panel))
+            .map_err(|e| tracing::warn!(error = %e, "nothing can be dropped on the open drawer"))
+            .ok();
+        let shown = Shown::enter(&self.gpu, surface, window, (TIP.entrance, scale), self.motion_level());
+        let _ = self.gpu.commit();
+        if pinned {
+            shown.window().activate();
+        } else {
+            shown.window().show();
+        }
+        tracing::info!(files = self.drawer.held.files.len(), pinned, "drawer opened");
+        self.drawer.panel = Some(Panel {
+            _drops: drops,
+            shown,
+            layout,
+            scale,
+            bar,
+            pinned,
+            first: 0,
+            selected: None,
+            press: None,
+        });
+        self.tell_drawer();
+        self.look_for_drawer_files();
+    }
+
+    /// Where the panel goes: by the icon, on the free side of its bar.
+    fn drawer_rect(&self, bar: usize, layout: &Layout) -> Option<PxRect> {
+        let b = self.bars.get(bar)?;
+        let size = (
+            (layout.size.w * b.scale.0).ceil() as i32,
+            (layout.size.h * b.scale.0).ceil() as i32,
+        );
+        Some(tooltip::place(
+            b.edge,
+            b.rect,
+            self.hit_rect(bar, hit::DRAWER, 0).unwrap_or(b.rect),
+            size,
+            b.scale.px(TIP.gap),
+            super::px_rect(b.monitor.rect),
+        ))
+    }
+
+    /// The panel laid out from file `first`, with file `selected` drawn selected; asks for
+    /// the pictures it misses.
+    fn drawer_layout(&mut self, scale: Scale, first: usize, selected: Option<u32>) -> Layout {
+        let d = &mut self.drawer;
+        let side = u32::try_from(scale.px(DRAWER.picture)).unwrap_or(1).max(1);
+        if std::mem::replace(&mut d.side, side) != side {
+            d.pictures.clear();
+        }
+        d.pictures.forget_dropped(&self.gpu.images);
+        let shown = d.held.files.iter().skip(first).take(DRAWER.rows);
+        d.pictures.ask(shown.map(|f| source_of(f)), side);
+        let items: Vec<Item> = d
+            .held
+            .files
+            .iter()
+            .map(|f| Item {
+                name: drawer_panel::name_of(f),
+                picture: d.pictures.loaded.get(&source_of(f)).copied(),
+            })
+            .collect();
+        let node = drawer_panel::view(&items, first, &self.i18n, self.look.style.text_scale, &TIP, &DRAWER);
+        let node = popup_keys::marked(node, drawer_panel::HIT, selected, &TIP);
+        kabuk_ui::node::layout(&node, Point::default(), &self.gpu.text)
+    }
+
+    /// Draws an open panel again in place.
+    fn draw_drawer(&mut self) {
+        let count = self.drawer.held.files.len();
+        let Some(p) = self.drawer.panel.as_mut() else { return };
+        p.first = drawer_panel::scrolled(p.first, 0, count, DRAWER.rows);
+        p.selected = p.selected.filter(|s| (*s as usize) < count);
+        let (bar, scale, first, selected) = (p.bar, p.scale, p.first, p.selected);
+        let layout = self.drawer_layout(scale, first, selected);
+        let Some(rect) = self.drawer_rect(bar, &layout) else {
+            return;
+        };
+        let Some(p) = self.drawer.panel.as_mut() else { return };
+        p.shown.redraw(&self.gpu, rect, &layout, &self.look.palette, scale);
+        p.layout = layout;
+        let _ = self.gpu.commit();
+        self.tell_drawer();
+    }
+
+    pub(super) fn drawer_pictures_arrived(&mut self) {
+        if self.drawer.pictures.arrived(&self.gpu.images) > 0 {
+            self.draw_drawer();
+        }
+    }
+
+    /// Tells screen readers its files (D97).
+    fn tell_drawer(&self) {
+        let Some(p) = self.drawer.panel.as_ref() else { return };
+        let files = &self.drawer.held.files;
+        super::access_host::tell_panel(
+            &p.shown,
+            &self.i18n.tr("mod-drawer"),
+            (&p.layout, p.scale),
+            drawer_panel::HIT,
+            p.selected,
+            |v, _| files.get(usize::try_from(v).ok()?).map(|f| drawer_panel::name_of(f)),
+        );
+    }
+
+    fn drawer_file(&self, at: u32) -> Option<PathBuf> {
+        self.drawer.held.files.get(usize::try_from(at).ok()?).cloned()
+    }
+
+    fn open_drawer_file(&mut self, at: u32) {
+        if let Some(f) = self.drawer_file(at) {
+            self.close_drawer();
+            self.open_off_thread(f.to_string_lossy().into_owned(), crate::notify::Failure::Open);
+        }
+    }
+
+    /// What of the panel is under client point `at`.
+    fn drawer_hit(&self, (x, y): (i32, i32)) -> Option<(&'static str, u32)> {
+        let p = self.drawer.panel.as_ref()?;
+        let at = Point {
+            x: p.scale.dips(x),
+            y: p.scale.dips(y),
+        };
+        p.layout.hit_test(at).map(|h| (h.module, h.value))
+    }
+
+    fn drawer_key(&mut self, key: usize) -> Option<()> {
+        let p = self.drawer.panel.as_ref()?;
+        let selected = p.selected;
+        match key {
+            vk::ESCAPE => self.close_drawer(),
+            vk::DELETE => {
+                let f = self.drawer_file(selected?)?;
+                self.take_out_of_drawer(&[f]);
+            }
+            _ => {
+                let key = popup_keys::Key::of(key, msgloop::shift_held(), false)?;
+                // Every file, the ones out of sight too.
+                let all: Vec<u32> = (0..u32::try_from(self.drawer.held.files.len()).ok()?).collect();
+                match popup_keys::step(&all, selected, key) {
+                    Step::Select(i) => {
+                        let p = self.drawer.panel.as_mut()?;
+                        p.selected = Some(i);
+                        p.first = drawer_panel::brought_in(p.first, i as usize, DRAWER.rows);
+                        self.draw_drawer();
+                    }
+                    Step::Activate(i) => self.open_drawer_file(i),
+                    Step::Same | Step::Adjust(..) => {}
+                }
+            }
+        }
+        Some(())
+    }
+
+    fn on_drawer(&mut self, m: Msg) -> Option<isize> {
+        match m.id {
+            msg::MOUSEACTIVATE => {
+                let pinned = self.drawer.panel.as_ref().is_some_and(|p| p.pinned);
+                (!pinned).then_some(msg::MA_NOACTIVATE)
+            }
+            MSG_DRAG => {
+                if m.wparam == droptarget::LEFT {
+                    if self.drawer.dragging {
+                        // Out of the way of what is under it.
+                        self.close_drawer();
+                    } else {
+                        self.drawer_hover(self.drawer.bar, false);
+                    }
+                } else {
+                    self.kill(timer::DRAWER_HIDE);
+                }
+                Some(0)
+            }
+            msg::LBUTTONDOWN => {
+                let at = msg::point(m.lparam);
+                let files = match self.drawer_hit(at)? {
+                    (drawer_panel::HIT, i) => vec![self.drawer_file(i)?],
+                    (drawer_panel::ALL, _) => self.drawer.held.files.clone(),
+                    _ => return Some(0),
+                };
+                self.drawer.panel.as_mut()?.press = Some((at, files));
+                Some(0)
+            }
+            msg::MOUSEMOVE => {
+                self.kill(timer::DRAWER_HIDE);
+                let (x, y) = msg::point(m.lparam);
+                let p = self.drawer.panel.as_mut()?;
+                msgloop::track_mouse_leave(p.shown.window().hwnd());
+                if m.wparam & msg::MK_LBUTTON == 0 {
+                    p.press = None;
+                    return Some(0);
+                }
+                let slop = p.scale.px(DRAG_SLOP);
+                let far = |(px, py): (i32, i32)| (x - px).abs() >= slop || (y - py).abs() >= slop;
+                if p.press.as_ref().is_some_and(|(from, _)| far(*from)) {
+                    self.drawer.to_drag = p.press.take().map(|(_, files)| files);
+                }
+                Some(0)
+            }
+            msg::MOUSELEAVE => {
+                let p = self.drawer.panel.as_mut()?;
+                let window = p.shown.window().hwnd();
+                // Drawn again in another size, it is reported as left with the mouse on it.
+                if window.under_cursor() {
+                    msgloop::track_mouse_leave(window);
+                } else if let Some((_, files)) = p.press.take() {
+                    // Flicked out of the panel before a move on it was seen.
+                    self.drawer.to_drag = Some(files);
+                } else if !self.drawer.dragging {
+                    self.drawer_hover(self.drawer.bar, false);
+                }
+                Some(0)
+            }
+            msg::LBUTTONUP => {
+                let pressed = self.drawer.panel.as_mut()?.press.take();
+                match self.drawer_hit(msg::point(m.lparam))? {
+                    (drawer_panel::REMOVE, i) => {
+                        let f = self.drawer_file(i)?;
+                        self.take_out_of_drawer(&[f]);
+                    }
+                    (drawer_panel::CLEAR, _) => {
+                        let all = self.drawer.held.files.clone();
+                        self.take_out_of_drawer(&all);
+                    }
+                    (drawer_panel::HIT, i) if pressed.is_some() => self.open_drawer_file(i),
+                    _ => {}
+                }
+                Some(0)
+            }
+            msg::MOUSEWHEEL => {
+                let count = self.drawer.held.files.len();
+                let p = self.drawer.panel.as_mut()?;
+                let by = -(msg::wheel(m.wparam) / msg::WHEEL_DELTA) as isize;
+                let to = drawer_panel::scrolled(p.first, by, count, DRAWER.rows);
+                if std::mem::replace(&mut p.first, to) != to {
+                    self.draw_drawer();
+                }
+                Some(0)
+            }
+            msg::KEYDOWN => self.drawer_key(m.wparam).map(|()| 0),
+            msg::ACTIVATE => {
+                let pinned = self.drawer.panel.as_ref().is_some_and(|p| p.pinned);
+                if (m.wparam & 0xFFFF) == msg::WA_INACTIVE && pinned && !self.drawer.dragging {
+                    self.close_drawer();
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// The drag out is over: what was taken leaves the drawer, unless it came back.
+    fn drawer_drag_done(&mut self, files: &[PathBuf], taken: std::io::Result<bool>) {
+        self.drawer.dragging = false;
+        // Dropped back on the drawer, the message saying so may still be waiting.
+        let back = std::mem::take(&mut self.drawer.back) || !self.drawer.dropped.borrow().is_empty();
+        self.drawer.dropped.borrow_mut().clear();
+        self.close_drawer();
+        match taken {
+            Ok(true) if !back => self.take_out_of_drawer(files),
+            Ok(_) => {}
+            Err(e) => tracing::warn!(error = %e, "files not dragged out of the drawer"),
+        }
+        self.look_for_drawer_files();
+    }
+}
+
+/// The panel's window procedure. A drag out starts here, after the state is let go.
+fn drawer_proc(shared: &Weak<RefCell<Shared>>, m: Msg) -> Option<isize> {
+    let rc = shared.upgrade()?;
+    let (answer, files) = {
+        let mut s = rc.try_borrow_mut().ok()?;
+        let answer = s.on_drawer(m);
+        let files = s.drawer.to_drag.take();
+        s.drawer.dragging |= files.is_some();
+        (answer, files)
+    };
+    if let Some(files) = files {
+        tracing::info!(files = files.len(), "files dragged out of the drawer");
+        let taken = kabuk_win::dragfiles::drag_out(&files);
+        tracing::info!(?taken, "drag out of the drawer over");
+        rc.borrow_mut().drawer_drag_done(&files, taken);
+    }
+    answer
+}

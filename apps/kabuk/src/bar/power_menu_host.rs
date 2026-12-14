@@ -51,6 +51,7 @@ impl Shared {
     pub(super) fn open_power_menu(&mut self, bar: usize, activate: bool) {
         self.hide_tooltip();
         self.close_tray_panel();
+        self.close_drawer();
         self.close_app_menu();
         self.close_volume_panel();
         self.close_quick_panel();

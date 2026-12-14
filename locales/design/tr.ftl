@@ -162,6 +162,7 @@ mod-battery = Pil
 mod-keyboard = Klavye dili
 mod-privacy = Gizlilik göstergeleri
 mod-quick-settings = Hızlı ayarlar
+mod-drawer = Çekmece
 mod-calendar = Takvim ve bildirimler
 mod-show-desktop = Masaüstünü göster
 net-wifi = Wi-Fi

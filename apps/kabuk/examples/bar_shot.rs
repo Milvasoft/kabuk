@@ -6,13 +6,13 @@
 //! With `--dock` it draws Rıhtım's dock (opposite `--edge`) with its 8 px distance around it;
 //! with `--tooltip <text>` a tray tooltip with that text (a literal `\n` starts a new line);
 //! with `--apps <n>` and `--tray <n> --tray-more <n>` placeholder app and tray icons (squares);
-//! with `--volume-panel <percent>` (or `menu`) the volume panel; with `--power-menu` the
+//! with `--drawer <n>` that many files in the drawer; with `--volume-panel <percent>` (or `menu`) the volume panel; with `--power-menu` the
 //! power menu; with `--quick-panel` the quick settings panel.
 
 use kabuk::bar::geometry::{self, BarSize};
 use kabuk::bar::style::Style;
 use kabuk::bar::theme;
-use kabuk::bar::view::{compose, regions, AppIcon, BarData, Title, TrayIcon, Volume, Workspace};
+use kabuk::bar::view::{compose, regions, AppIcon, BarData, DrawerMark, Title, TrayIcon, Volume, Workspace};
 use kabuk_core::config::{Edge, Look, Modules};
 use kabuk_i18n::{ClockStyle, I18n, Lang};
 use kabuk_theme::Mode;
@@ -258,6 +258,10 @@ fn main() {
         battery: None,
         keyboard: None,
         privacy: Vec::new(),
+        drawer: DrawerMark {
+            count: number("--drawer"),
+            over: false,
+        },
         keyboard_on: None,
         apps: (0..number("--apps"))
             .map(|i| AppIcon {

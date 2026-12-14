@@ -60,6 +60,8 @@ pub mod hit {
     pub const SHOW_DESKTOP: &str = "show-desktop";
     /// The quick settings button (D88).
     pub const QUICK_SETTINGS: &str = "quick-settings";
+    /// The drawer (DECISIONS D112): files are dropped on it, and it opens to take them out.
+    pub const DRAWER: &str = "drawer";
     /// The focused window's title (its tooltip has the whole of it; PLAN M19 U15).
     pub const TITLE: &str = "title";
 }
@@ -153,10 +155,20 @@ pub struct BarData {
     pub battery: Option<kabuk_core::battery::Battery>,
     /// The input language's short code; `None` with a single language (D88).
     pub keyboard: Option<String>,
+    /// The drawer, on every monitor's bar (D112).
+    pub drawer: DrawerMark,
     /// What programs use now: the microphone, the camera, the location (D88).
     pub privacy: Vec<kabuk_core::privacy::Kind>,
     /// The part the keyboard is on (Win+B; PLAN M19 U10), drawn as a popup's selection.
     pub keyboard_on: Option<(&'static str, u32)>,
+}
+
+/// The drawer as the bar draws it: how many files wait in it, and whether a drag it would
+/// take is over it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DrawerMark {
+    pub count: usize,
+    pub over: bool,
 }
 
 /// An app of the apps module as the bar draws it.
@@ -855,12 +867,57 @@ fn tray(d: &BarData, s: &Style, i18n: &I18n) -> Option<Node> {
 const BADGE: (f32, f32, f32, f32) = (14.0, 14.0, 10.0, 3.0);
 const BADGE_GAP: f32 = 2.0;
 
-/// Windows' system indicators (`.grp.inds`, DECISIONS D88), primary monitor only, as
-/// Windows keeps them together at the taskbar's end.
-fn indicators(d: &BarData, s: &Style, i18n: &I18n) -> Option<Node> {
-    if !d.primary {
+/// The count `n` in its pill (`.bell .n`).
+fn count_pill(n: usize, s: &Style) -> Node {
+    let (h, min_w, size, pad) = BADGE;
+    // `.screen[data-dir="c"] .bell .n { border-radius: 3px }`, Konsol's square.
+    let radius = s.badge_radius.unwrap_or(h / 2.0);
+    let digits = n.to_string();
+    let w = (digits.len() as f32 * size * 0.62 + 2.0 * pad).max(min_w);
+    // Sized itself, so the digits sit in the middle of the pill.
+    text(vec![span(digits, Role::OnAccent, 700)], FontRole::Num, s.size(size))
+        .size(Some(w), Some(h))
+        .paint(Paint {
+            fill: Role::AccentFill,
+            border: None,
+            radius,
+        })
+}
+
+/// `.ind[data-m="drawer"]` (D112): the drawer with how many files wait in it, in the
+/// accent while a drag it would take is over it.
+fn drawer(d: &BarData, s: &Style) -> Option<Node> {
+    if !d.modules.drawer {
         return None;
     }
+    let color = if d.drawer.over { Role::Accent } else { s.mod_icon_color };
+    let mut parts = vec![Node::icon("drawer", s.tray_icon, color)];
+    if d.drawer.count > 0 {
+        parts.push(count_pill(d.drawer.count, s));
+    }
+    Some(Node::row(parts).gap(BADGE_GAP).align(Align::Center).hit(hit::DRAWER, 0))
+}
+
+/// Windows' system indicators (`.grp.inds`, DECISIONS D88), primary monitor only, as
+/// Windows keeps them together at the taskbar's end; the drawer before them on every
+/// monitor, so a file never has far to go.
+fn indicators(d: &BarData, s: &Style, i18n: &I18n) -> Option<Node> {
+    let mut parts: Vec<Node> = drawer(d, s).into_iter().collect();
+    if d.primary {
+        parts.extend(system_indicators(d, s, i18n));
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let list = if d.vertical() {
+        Node::column(parts)
+    } else {
+        Node::row(parts)
+    };
+    Some(list.gap(s.tray_gap).align(Align::Center))
+}
+
+fn system_indicators(d: &BarData, s: &Style, i18n: &I18n) -> Vec<Node> {
     let mut parts = Vec::new();
     if d.modules.privacy {
         for (i, kind) in d.privacy.iter().enumerate() {
@@ -896,15 +953,7 @@ fn indicators(d: &BarData, s: &Style, i18n: &I18n) -> Option<Node> {
     if d.modules.quick_settings {
         parts.push(Node::icon("qs", s.tray_icon, s.mod_icon_color).hit(hit::QUICK_SETTINGS, 0));
     }
-    if parts.is_empty() {
-        return None;
-    }
-    let list = if d.vertical() {
-        Node::column(parts)
-    } else {
-        Node::row(parts)
-    };
-    Some(list.gap(s.tray_gap).align(Align::Center))
+    parts
 }
 
 /// `.desk-corner`: the show-desktop corner's width (its line on the leading side) and
@@ -1008,21 +1057,7 @@ fn bell_and_power(d: &BarData, s: &Style) -> Option<Node> {
     if d.modules.notif {
         let mut bell = vec![Node::icon("bell", s.tray_icon, s.mod_icon_color)];
         if let Some(n) = d.notif_count.filter(|n| *n > 0) {
-            let (h, min_w, size, pad) = BADGE;
-            // `.screen[data-dir="c"] .bell .n { border-radius: 3px }`, Konsol's square.
-            let radius = s.badge_radius.unwrap_or(h / 2.0);
-            let digits = n.to_string();
-            let w = (digits.len() as f32 * size * 0.62 + 2.0 * pad).max(min_w);
-            bell.push(
-                // Sized itself, so the digits sit in the middle of the pill.
-                text(vec![span(digits, Role::OnAccent, 700)], FontRole::Num, s.size(size))
-                    .size(Some(w), Some(h))
-                    .paint(Paint {
-                        fill: Role::AccentFill,
-                        border: None,
-                        radius,
-                    }),
-            );
+            bell.push(count_pill(usize::try_from(n).unwrap_or(usize::MAX), s));
         }
         parts.push(Node::row(bell).gap(BADGE_GAP).align(Align::Center).hit(hit::NOTIF, 0));
     }
@@ -1831,6 +1866,7 @@ mod tests {
             battery: None,
             keyboard: None,
             privacy: Vec::new(),
+            drawer: DrawerMark::default(),
             keyboard_on: None,
             volume: Some(Volume {
                 percent: 40,
@@ -1907,7 +1943,7 @@ mod tests {
         // The app grid's button leads (DECISIONS D56; the design page predates it).
         assert_eq!(
             icons(&l),
-            vec!["app", "tile", "music", "cpu", "mem", "temp", "down", "vol", "wifi", "qs", "bell", "power"]
+            vec!["app", "tile", "music", "cpu", "mem", "temp", "down", "vol", "drawer", "wifi", "qs", "bell", "power"]
         );
     }
 
@@ -2294,6 +2330,48 @@ mod tests {
         off.modules.battery = false;
         assert!(!icons(&render(&off, &tr)).contains(&"batt"));
         assert!(!icons(&render(&data(&tr), &tr)).contains(&"batt"), "no battery");
+    }
+
+    /// DECISIONS D112: the drawer is on every monitor's bar, counts its files, lights up
+    /// under a drag it would take, and goes with its module.
+    #[test]
+    fn the_drawer_is_on_every_bar_with_its_count() {
+        let tr = I18n::new(Lang::Tr);
+        let at = |d: &BarData| {
+            let l = render(d, &tr);
+            let found = l.hits.iter().any(|(_, h)| h.module == hit::DRAWER);
+            (
+                found,
+                icons(&l).contains(&"drawer"),
+                texts(&l).contains(&"7".to_string()),
+            )
+        };
+        for primary in [true, false] {
+            for edge in [Edge::Top, Edge::Left] {
+                let mut d = BarData {
+                    primary,
+                    edge,
+                    ..data(&tr)
+                };
+                assert_eq!(at(&d), (true, true, false), "{primary} {edge:?}");
+                d.drawer.count = 7;
+                assert_eq!(at(&d), (true, true, true), "{primary} {edge:?}");
+                d.modules.drawer = false;
+                assert_eq!(at(&d), (false, false, false), "{primary} {edge:?}");
+            }
+        }
+        let color = |over: bool| {
+            let d = BarData {
+                drawer: DrawerMark { count: 0, over },
+                ..data(&tr)
+            };
+            render(&d, &tr).draws.iter().find_map(|d| match d {
+                Draw::Icon { spec, .. } if spec.name == "drawer" => Some(spec.color),
+                _ => None,
+            })
+        };
+        assert_eq!(color(true), Some(Role::Accent));
+        assert_ne!(color(false), Some(Role::Accent));
     }
 
     /// DECISIONS D32: the bell carries the notification count when there is one; both it
@@ -2962,6 +3040,7 @@ mod tests {
         d.modules.notif = false;
         d.modules.network = false;
         d.modules.quick_settings = false;
+        d.modules.drawer = false;
         assert_eq!(icons(&render(&d, &tr)), vec!["app", "tile", "power"]);
         d.modules.power = false;
         assert_eq!(icons(&render(&d, &tr)), vec!["app", "tile"]);
@@ -3162,7 +3241,7 @@ mod tests {
             !t.iter().any(|s| s.contains("Milva")) && !t.contains(&"12%".to_string()),
             "{t:?}"
         );
-        assert_eq!(icons(&l), vec!["app", "vol", "wifi", "qs", "bell", "power"]);
+        assert_eq!(icons(&l), vec!["app", "vol", "drawer", "wifi", "qs", "bell", "power"]);
     }
 
     #[test]
@@ -3579,6 +3658,7 @@ mod tests {
                             "Volume: 40%",
                             "Program 0",
                             "Program 1",
+                            "Drawer",
                             "Keyboard language: ENG",
                             "Network status",
                             "Quick settings",

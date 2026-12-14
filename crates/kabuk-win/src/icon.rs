@@ -151,7 +151,7 @@ pub fn file_thumbnail_pixels(file: &str, size: u32) -> Option<Vec<u8>> {
             dc,
             bitmap,
             0,
-            h.cast_unsigned(),
+            h as u32,
             Some(px.as_mut_ptr().cast()),
             &mut info,
             DIB_RGB_COLORS,

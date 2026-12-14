@@ -139,6 +139,7 @@ impl Shared {
     pub(super) fn open_app_menu(&mut self, host: MenuHost, index: usize, activate: bool) {
         self.hide_tooltip();
         self.close_tray_panel();
+        self.close_drawer();
         self.close_power_menu();
         self.close_volume_panel();
         self.close_quick_panel();
