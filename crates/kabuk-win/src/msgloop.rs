@@ -359,6 +359,23 @@ pub fn place_after(window: Hwnd, behind: Hwnd) {
 }
 
 /// [`Window::raise_topmost`] for code that holds only the handle of a window of this thread.
+/// Moves `window` (of this thread) to (x, y), above the others, leaving its size and the
+/// keyboard alone.
+pub fn move_topmost(window: Hwnd, x: i32, y: i32) {
+    // SAFETY: a window of this thread; the flags leave size and activation alone.
+    let _ = unsafe {
+        SetWindowPos(
+            window.raw(),
+            Some(HWND_TOPMOST),
+            x,
+            y,
+            0,
+            0,
+            SWP_NOACTIVATE | SWP_NOSIZE,
+        )
+    };
+}
+
 pub fn raise_topmost(window: Hwnd) {
     // SAFETY: a window of this thread; the flags leave position, size and activation alone.
     let _ = unsafe {

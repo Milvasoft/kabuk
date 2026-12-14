@@ -77,7 +77,10 @@ bar-ram = { $value }G
 bar-temp = { $value }°
 bar-tray-more = +{ $value }
 # The drawer's panel (DECISIONS D112).
-drawer-empty = Drop files here, take them out later
+drawer-empty = Drop files here
+drawer-paste = or paste a picture with Ctrl+V
+# The name of a pasted picture's file.
+drawer-pasted = Picture { $time }
 drawer-all = Drag all ({ $count })
 drawer-clear = Empty
 

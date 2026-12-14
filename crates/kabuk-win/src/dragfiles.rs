@@ -1,27 +1,30 @@
 //! Files in a drag (DECISIONS D112): the ones a drag over Kabuk brings, and Kabuk's own
 //! drag of files out of the drawer. A drag names files on disk (`CF_HDROP`: Explorer, most
 //! programs) or carries their contents (`FileContents`: a browser's picture, a mail's
-//! attachment, a zip opened in Explorer).
+//! attachment, a zip opened in Explorer). The clipboard holds files in the same way, and
+//! pictures.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use kabuk_core::drawer;
-use windows::core::{HSTRING, PCWSTR};
-use windows::Win32::Foundation::HGLOBAL;
+use windows::core::{implement, w, BOOL, HRESULT, HSTRING, PCWSTR};
+use windows::Win32::Foundation::{DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, HGLOBAL, S_OK};
 use windows::Win32::System::Com::{
     CoTaskMemFree, IDataObject, DVASPECT_CONTENT, FORMATETC, STGMEDIUM, TYMED_HGLOBAL, TYMED_ISTREAM,
 };
 use windows::Win32::System::DataExchange::RegisterClipboardFormatW;
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Ole::{
-    ReleaseStgMedium, CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE, DROPEFFECT_NONE,
+    DoDragDrop, IDropSource, IDropSource_Impl, OleGetClipboard, OleInitialize, ReleaseStgMedium, CF_DIB, CF_HDROP,
+    DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_MOVE, DROPEFFECT_NONE,
 };
+use windows::Win32::System::SystemServices::{MK_LBUTTON, MODIFIERKEYS_FLAGS};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
-    BHID_DataObject, DragQueryFileW, SHCreateShellItemArrayFromIDLists, SHDoDragDrop, SHParseDisplayName,
-    CFSTR_FILECONTENTS, CFSTR_FILEDESCRIPTORW, CFSTR_LOGICALPERFORMEDDROPEFFECT, CFSTR_PERFORMEDDROPEFFECT,
-    FD_ATTRIBUTES, FD_FILESIZE, FILEDESCRIPTORW, HDROP,
+    BHID_DataObject, DragQueryFileW, SHCreateShellItemArrayFromIDLists, SHParseDisplayName, CFSTR_FILECONTENTS,
+    CFSTR_FILEDESCRIPTORW, CFSTR_LOGICALPERFORMEDDROPEFFECT, CFSTR_PERFORMEDDROPEFFECT, FD_ATTRIBUTES, FD_FILESIZE,
+    FILEDESCRIPTORW, HDROP,
 };
 
 use crate::sync::io_error;
@@ -340,18 +343,135 @@ fn noted_effect(data: &IDataObject, name: PCWSTR) -> u32 {
         .map_or(DROPEFFECT_NONE.0, u32::from_ne_bytes)
 }
 
+/// A drag with the left button, given up by Esc, that tells where the mouse is.
+#[implement(IDropSource)]
+struct Source {
+    moved: Box<dyn Fn(i32, i32)>,
+}
+
+impl IDropSource_Impl for Source_Impl {
+    fn QueryContinueDrag(&self, escape: BOOL, keys: MODIFIERKEYS_FLAGS) -> HRESULT {
+        if let Some((x, y)) = crate::input::cursor_pos() {
+            (self.moved)(x, y);
+        }
+        if escape.as_bool() {
+            DRAGDROP_S_CANCEL
+        } else if keys.0 & MK_LBUTTON.0 == 0 {
+            DRAGDROP_S_DROP
+        } else {
+            S_OK
+        }
+    }
+
+    fn GiveFeedback(&self, _effect: DROPEFFECT) -> HRESULT {
+        DRAGDROP_S_USEDEFAULTCURSORS
+    }
+}
+
 /// Drags `files` from under the mouse, whose left button is down, until they are dropped
-/// or the drag is given up; whether something took them. Runs its own message loop
-/// meanwhile: nothing of Kabuk's state may be held. OLE must be initialised on the thread.
-pub fn drag_out(files: &[PathBuf]) -> std::io::Result<bool> {
+/// or the drag is given up; whether something took them. `moved` is told the mouse's place
+/// as it goes: the drag itself shows only a cursor, as Windows draws a drag's picture over
+/// the programs that ask for it and nowhere else. Runs its own message loop meanwhile:
+/// nothing of Kabuk's state may be held. OLE must be initialised on the thread.
+pub fn drag_out(files: &[PathBuf], moved: impl Fn(i32, i32) + 'static) -> std::io::Result<bool> {
     let data = data_of(files)?;
+    let source: IDropSource = Source { moved: Box::new(moved) }.into();
     let allowed = DROPEFFECT(DROPEFFECT_COPY.0 | DROPEFFECT_MOVE.0 | DROPEFFECT_LINK.0);
-    // SAFETY: a data object of ours; the shell brings its own drop source and picture.
-    let effect = unsafe { SHDoDragDrop(None, &data, None, allowed) }.map_err(io_error)?;
+    let mut effect = DROPEFFECT_NONE;
+    // SAFETY: a data object and a drop source that outlive the call, a valid out pointer.
+    unsafe { DoDragDrop(&data, &source, allowed, &mut effect) }
+        .ok()
+        .map_err(io_error)?;
     Ok(effect != DROPEFFECT_NONE
         || [CFSTR_PERFORMEDDROPEFFECT, CFSTR_LOGICALPERFORMEDDROPEFFECT]
             .into_iter()
             .any(|name| noted_effect(&data, name) != DROPEFFECT_NONE.0))
+}
+
+/// What was pasted: files, each where [`take`] says, or a picture with no file yet.
+pub enum Pasted {
+    Files(Vec<PathBuf>),
+    Picture(Picture),
+}
+
+/// A picture of the clipboard: a PNG as its program gave it, or a bitmap (BMP).
+pub struct Picture {
+    bytes: Vec<u8>,
+}
+
+const PNG_HEAD: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+impl Picture {
+    /// Writes it as a PNG named `name` into `dir`; its file. COM must be initialised.
+    pub fn save(&self, dir: &Path, name: &str) -> std::io::Result<PathBuf> {
+        std::fs::create_dir_all(dir)?;
+        let file = drawer::free_name(dir, name, Path::exists);
+        if self.bytes.starts_with(PNG_HEAD) {
+            std::fs::write(&file, &self.bytes)?;
+        } else if let Err(e) = crate::picture::save_as_png(&self.bytes, &file) {
+            let _ = std::fs::remove_file(&file);
+            return Err(e);
+        }
+        Ok(outside(vec![file]).remove(0))
+    }
+}
+
+/// A BMP file's bytes for a clipboard's device-independent bitmap, which is one without
+/// its file header; `None` when it is cut short.
+fn bmp_of(dib: &[u8]) -> Option<Vec<u8>> {
+    const FILE_HEAD: usize = 14;
+    const OLD_HEAD: u32 = 40;
+    const BITFIELDS: u32 = 3;
+    let four = |at: usize| Some(u32::from_le_bytes(*dib.get(at..)?.first_chunk::<4>()?));
+    let (head, bits) = (four(0)?, four(12)? >> 16);
+    if head < OLD_HEAD {
+        return None;
+    }
+    // The old header is followed by the masks its pixels are read with; later ones hold them.
+    let masks = if head == OLD_HEAD && four(16)? == BITFIELDS {
+        12
+    } else {
+        0
+    };
+    let colours = match four(32)? {
+        0 if bits <= 8 => 1 << bits,
+        n => n,
+    };
+    let pixels = colours.checked_mul(4)?.checked_add(head)?.checked_add(masks)?;
+    if usize::try_from(pixels).ok()? >= dib.len() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(FILE_HEAD + dib.len());
+    out.extend_from_slice(b"BM");
+    out.extend_from_slice(&u32::try_from(FILE_HEAD + dib.len()).ok()?.to_le_bytes());
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&(pixels + FILE_HEAD as u32).to_le_bytes());
+    out.extend_from_slice(dib);
+    Some(out)
+}
+
+fn picture_in(data: &IDataObject) -> Option<Picture> {
+    let block = |id: u16| Medium::get(data, &format(id, -1, TYMED_HGLOBAL.0)).and_then(|m| m.bytes());
+    block(registered(w!("PNG")))
+        .filter(|b| b.starts_with(PNG_HEAD))
+        .or_else(|| bmp_of(&block(CF_DIB.0)?))
+        .map(|bytes| Picture { bytes })
+}
+
+fn pasted_from(data: &IDataObject, own: &Path, temp: &Path) -> std::io::Result<Option<Pasted>> {
+    if brings_files(data) {
+        return take(data, own, temp).map(|f| Some(Pasted::Files(f)));
+    }
+    Ok(picture_in(data).map(Pasted::Picture))
+}
+
+/// The files or the picture on the clipboard, `own` and `temp` as for [`take`]; `None`
+/// when it holds neither.
+pub fn pasted(own: &Path, temp: &Path) -> std::io::Result<Option<Pasted>> {
+    // SAFETY: OLE on this thread (again it only counts up); the object is released when
+    // dropped.
+    let data = unsafe { OleInitialize(None).and_then(|()| OleGetClipboard()) }.map_err(io_error)?;
+    pasted_from(&data, own, temp)
 }
 
 #[cfg(test)]

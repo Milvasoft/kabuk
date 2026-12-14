@@ -113,6 +113,58 @@ pub fn save_jpeg(file: &Path, w: u32, h: u32, bgr: &[u8]) -> std::io::Result<()>
     Ok(())
 }
 
+/// The picture in `bytes` (of any kind Windows reads) written as a PNG file, opaque.
+pub fn save_as_png(bytes: &[u8], file: &Path) -> std::io::Result<()> {
+    let wic = factory()?;
+    // SAFETY: (whole block) WIC objects created and used here; `bytes` outlives the stream
+    // that reads them.
+    unsafe {
+        let read = wic.CreateStream().map_err(io_error)?;
+        read.InitializeFromMemory(bytes).map_err(io_error)?;
+        let picture = wic
+            .CreateDecoderFromStream(&read, std::ptr::null(), WICDecodeMetadataCacheOnDemand)
+            .and_then(|d| d.GetFrame(0))
+            .map_err(io_error)?;
+        let opaque = wic.CreateFormatConverter().map_err(io_error)?;
+        opaque
+            .Initialize(
+                &picture,
+                &GUID_WICPixelFormat24bppBGR,
+                WICBitmapDitherTypeNone,
+                None,
+                0.0,
+                WICBitmapPaletteTypeCustom,
+            )
+            .map_err(io_error)?;
+        let (mut w, mut h) = (0u32, 0u32);
+        opaque.GetSize(&mut w, &mut h).map_err(io_error)?;
+        let stream = wic.CreateStream().map_err(io_error)?;
+        stream
+            .InitializeFromFilename(
+                &HSTRING::from(file.as_os_str()),
+                windows::Win32::Foundation::GENERIC_WRITE.0,
+            )
+            .map_err(io_error)?;
+        let encoder = wic
+            .CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())
+            .map_err(io_error)?;
+        encoder.Initialize(&stream, WICBitmapEncoderNoCache).map_err(io_error)?;
+        let mut frame = None;
+        encoder
+            .CreateNewFrame(&mut frame, std::ptr::null_mut())
+            .map_err(io_error)?;
+        let frame = frame.ok_or_else(|| std::io::Error::other("no frame"))?;
+        frame.Initialize(None).map_err(io_error)?;
+        frame.SetSize(w, h).map_err(io_error)?;
+        let mut format = GUID_WICPixelFormat24bppBGR;
+        frame.SetPixelFormat(&mut format).map_err(io_error)?;
+        frame.WriteSource(&opaque, std::ptr::null()).map_err(io_error)?;
+        frame.Commit().map_err(io_error)?;
+        encoder.Commit().map_err(io_error)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     //! Edge cases: a wide picture covering a tall size keeps its middle; a written JPEG

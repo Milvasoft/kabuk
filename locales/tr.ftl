@@ -76,7 +76,10 @@ bar-ram = { $value }G
 bar-temp = { $value }°
 bar-tray-more = +{ $value }
 # The drawer's panel (DECISIONS D112).
-drawer-empty = Dosyaları buraya bırak, sonra al
+drawer-empty = Dosyaları buraya bırak
+drawer-paste = ya da Ctrl+V ile görsel yapıştır
+# The name of a pasted picture's file.
+drawer-pasted = Görsel { $time }
 drawer-all = Hepsini sürükle ({ $count })
 drawer-clear = Boşalt
 

@@ -119,7 +119,7 @@ fn the_list_of_carried_files_is_read() {
 /// A drag that carries contents, as a browser's picture: the first file as a block, the
 /// others as streams.
 #[implement(IDataObject)]
-struct Source {
+struct Carrier {
     list: Vec<u8>,
     contents: Vec<Vec<u8>>,
 }
@@ -138,7 +138,7 @@ fn global(bytes: &[u8]) -> STGMEDIUM {
     }
 }
 
-impl IDataObject_Impl for Source_Impl {
+impl IDataObject_Impl for Carrier_Impl {
     fn GetData(&self, f: *const FORMATETC) -> windows::core::Result<STGMEDIUM> {
         // SAFETY: the caller's format.
         let f = unsafe { *f };
@@ -194,7 +194,7 @@ impl IDataObject_Impl for Source_Impl {
 }
 
 fn source(files: &[(&str, bool, Option<u64>)], contents: &[&[u8]]) -> IDataObject {
-    Source {
+    Carrier {
         list: block(files),
         contents: contents.iter().map(|c| c.to_vec()).collect(),
     }
@@ -227,4 +227,84 @@ fn contents_too_large_are_not_taken() {
     ole();
     let data = source(&[("a.iso", false, Some(MAX_CARRIED + 1))], &[b""]);
     assert!(!brings_files(&data));
+}
+
+#[test]
+fn a_drag_goes_on_until_the_button_is_let_go_or_esc_is_pressed() {
+    use std::{cell::Cell, rc::Rc};
+    let told = Rc::new(Cell::new(0));
+    let count = told.clone();
+    let source: IDropSource = Source {
+        moved: Box::new(move |_, _| count.set(count.get() + 1)),
+    }
+    .into();
+    // SAFETY: calls on our own object, as OLE would make them.
+    unsafe {
+        assert_eq!(source.QueryContinueDrag(false, MK_LBUTTON), S_OK);
+        assert_eq!(source.QueryContinueDrag(false, MODIFIERKEYS_FLAGS(0)), DRAGDROP_S_DROP);
+        assert_eq!(source.QueryContinueDrag(true, MK_LBUTTON), DRAGDROP_S_CANCEL);
+        assert_eq!(source.GiveFeedback(DROPEFFECT_COPY), DRAGDROP_S_USEDEFAULTCURSORS);
+    }
+    // No mouse is there on a computer without a desktop (CI).
+    assert!(crate::input::cursor_pos().is_none() || told.get() == 3);
+}
+
+/// A clipboard's bitmap: a header of 40 bytes, the masks when asked for, 2×1 pixels.
+fn dib(masks: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    for v in [40u32, 2, 1, 1 | (32 << 16), if masks { 3 } else { 0 }, 8, 0, 0, 0, 0] {
+        out.extend(v.to_le_bytes());
+    }
+    if masks {
+        for m in [0x00FF_0000u32, 0x0000_FF00, 0x0000_00FF] {
+            out.extend(m.to_le_bytes());
+        }
+    }
+    // Blue, then red, with the empty alpha most programs leave.
+    out.extend([255, 0, 0, 0, 0, 0, 255, 0]);
+    out
+}
+
+#[test]
+fn a_pasted_bitmap_becomes_an_opaque_png() {
+    crate::system::com_init();
+    let dir = tempfile::tempdir().unwrap();
+    for masks in [false, true] {
+        let picture = Picture {
+            bytes: bmp_of(&dib(masks)).unwrap(),
+        };
+        let file = picture.save(&dir.path().join("own"), "Görsel.png").unwrap();
+        let png = std::fs::read(&file).unwrap();
+        assert!(png.starts_with(PNG_HEAD));
+        let px = crate::icon::png_pixels(&png, 2).unwrap();
+        // 2×1 in a 2×2 square: one row has the pixels, the other is clear.
+        let row = px.chunks(8).find(|r| r[3] != 0).expect("opaque");
+        assert!(row[0] > 200 && row[2] < 60 && row[4] < 60 && row[6] > 200, "{row:?}");
+    }
+    assert_eq!(
+        std::fs::read_dir(dir.path().join("own")).unwrap().count(),
+        2,
+        "its own name"
+    );
+}
+
+#[test]
+fn a_bitmap_cut_short_is_refused() {
+    let whole = dib(false);
+    assert!(bmp_of(&whole[..20]).is_none());
+    assert!(bmp_of(&whole[..40]).is_none(), "no pixels");
+    assert!(bmp_of(&[]).is_none());
+}
+
+#[test]
+fn files_are_pasted_as_they_are_dropped() {
+    ole();
+    let dir = tempfile::tempdir().unwrap();
+    let file = full(dir.path()).join("a.txt");
+    std::fs::write(&file, "x").unwrap();
+    let data = data_of(std::slice::from_ref(&file)).unwrap();
+    match pasted_from(&data, dir.path(), Path::new(NO_TEMP)).unwrap() {
+        Some(Pasted::Files(f)) => assert_eq!(f, [file]),
+        _ => panic!("the files were not pasted"),
+    }
 }

@@ -1,13 +1,14 @@
 //! The drawer's panel (DECISIONS D112): the files waiting in it, one under the other with
 //! their pictures, in the tray panel's surface (D21, D26). A row is dragged out or
 //! clicked to open its file; its × takes the file out of the drawer (never off the disk).
-//! With several files a first line drags all of them and empties the drawer. Pure.
+//! With several files a first line drags all of them and empties the drawer. Empty, it is
+//! a place to drop files on. Pure.
 
 use std::path::Path;
 
 use kabuk_i18n::I18n;
-use kabuk_ui::geom::Insets;
-use kabuk_ui::node::{Align, FontRole, Node, Paint, Role, Span, TextSpec};
+use kabuk_ui::geom::{Insets, Point};
+use kabuk_ui::node::{Align, FontRole, Layout, Node, Paint, Role, Span, TextSpec};
 
 use super::tooltip::TipStyle;
 
@@ -33,6 +34,9 @@ pub struct DrawerStyle {
     pub line: f32,
     /// The most rows shown at once; the wheel brings the others.
     pub rows: usize,
+    /// The place to drop files on in an empty drawer: its height and its icon.
+    pub empty: f32,
+    pub empty_icon: f32,
 }
 
 pub const DRAWER: DrawerStyle = DrawerStyle {
@@ -44,6 +48,8 @@ pub const DRAWER: DrawerStyle = DrawerStyle {
     pad: 6.0,
     line: 28.0,
     rows: 8,
+    empty: 116.0,
+    empty_icon: 34.0,
 };
 
 /// How much of the first line dragging every file takes; emptying the drawer, the rest.
@@ -55,6 +61,8 @@ pub struct Item {
     pub name: String,
     /// The renderer's key of its picture, once loaded.
     pub picture: Option<u64>,
+    /// It is still flying here: its picture's place is left clear.
+    pub arriving: bool,
 }
 
 /// A file's name as the drawer writes it; a drive's whole path, which has none.
@@ -77,7 +85,7 @@ pub fn brought_in(first: usize, at: usize, rows: usize) -> usize {
     }
 }
 
-fn words(text: String, color: Role, size: f32, max_width: f32) -> Node {
+pub(super) fn words(text: String, color: Role, size: f32, max_width: f32) -> Node {
     Node::text(TextSpec {
         spans: vec![Span {
             text,
@@ -94,18 +102,51 @@ fn words(text: String, color: Role, size: f32, max_width: f32) -> Node {
     })
 }
 
-/// The panel for `items`, its first row the one at `first`.
-pub fn view(items: &[Item], first: usize, i18n: &I18n, text_scale: f32, s: &TipStyle, d: &DrawerStyle) -> Node {
+/// An empty drawer: its icon, what it is for and that pictures can be pasted; lit while a
+/// drag it would take is `over` it.
+fn empty(over: bool, i18n: &I18n, size: f32, s: &TipStyle, d: &DrawerStyle) -> Node {
+    let width = d.width - 2.0 * d.pad;
+    let line = |key: &str, color: Role| Node::row(vec![words(i18n.tr(key), color, size, width - 2.0 * d.pad)]);
+    let said = Node::column(vec![
+        Node::icon("drawer", d.empty_icon, if over { Role::Accent } else { Role::Dim }),
+        line("drawer-empty", Role::Fg),
+        line("drawer-paste", Role::Dim),
+    ])
+    .gap(d.gap / 2.0)
+    .align(Align::Center);
+    // A layer centres what it holds.
+    let place = Node::layer(vec![said]).size(Some(width), Some(d.empty)).paint(Paint {
+        fill: Role::SurfaceAlt,
+        border: Some((if over { Role::Accent } else { Role::SurfaceLine }, s.border)),
+        radius: s.radius,
+    });
+    Node::row(vec![place]).padding(Insets::all(d.pad))
+}
+
+/// Where the middle of the picture of the file valued `at` is in the panel laid out, when
+/// its row is shown.
+pub fn picture_at(layout: &Layout, at: u32, d: &DrawerStyle) -> Option<Point> {
+    let (row, _) = layout.hits.iter().find(|(_, h)| h.module == HIT && h.value == at)?;
+    Some(Point {
+        x: row.x + d.pad + d.picture / 2.0,
+        y: row.y + row.h / 2.0,
+    })
+}
+
+/// The panel for `items`, its first row the one at `first`; `over` as for [`empty`].
+pub fn view(
+    items: &[Item],
+    (first, over): (usize, bool),
+    i18n: &I18n,
+    text_scale: f32,
+    s: &TipStyle,
+    d: &DrawerStyle,
+) -> Node {
     let size = s.text * text_scale;
     let inner = d.width - 2.0 * d.pad;
     let mut lines = Vec::new();
     if items.is_empty() {
-        lines.push(
-            Node::row(vec![words(i18n.tr("drawer-empty"), Role::Dim, size, inner)])
-                .align(Align::Center)
-                .size(None, Some(d.row))
-                .padding(Insets::symmetric(d.pad, 0.0)),
-        );
+        lines.push(empty(over, i18n, size, s, d));
     }
     if items.len() > 1 {
         let all_width = (inner - d.gap) * ALL_SHARE;
@@ -139,9 +180,10 @@ pub fn view(items: &[Item], first: usize, i18n: &I18n, text_scale: f32, s: &TipS
     let name_width = inner - d.picture - d.remove - 2.0 * d.gap;
     for (i, item) in items.iter().enumerate().skip(first).take(d.rows) {
         let at = u32::try_from(i).unwrap_or(u32::MAX);
-        let picture = match item.picture {
-            Some(key) => Node::image(key, d.picture),
-            None => Node::icon("file", d.picture, Role::Dim),
+        let picture = if item.arriving {
+            Node::spacer(d.picture, d.picture)
+        } else {
+            super::drawer_motion::picture(item, d.picture)
         };
         let name = Node::row(vec![words(item.name.clone(), Role::Fg, size, name_width)])
             .align(Align::Center)
@@ -185,8 +227,7 @@ mod tests {
     //! the top, scrolled, past the end), a picture not loaded yet, a drive.
     use super::*;
     use crate::bar::tooltip::TIP;
-    use kabuk_ui::geom::Point;
-    use kabuk_ui::node::{layout, Draw, Layout, TextMeasure, TextMetrics};
+    use kabuk_ui::node::{layout, Draw, TextMeasure, TextMetrics};
 
     struct Fake;
     impl TextMeasure for Fake {
@@ -204,10 +245,12 @@ mod tests {
             .map(|i| Item {
                 name: format!("dosya {i}.txt"),
                 picture: (i % 2 == 0).then_some(i as u64 + 1),
+                arriving: false,
             })
             .collect();
         let i18n = I18n::new(kabuk_i18n::Lang::Tr);
-        layout(&view(&items, first, &i18n, 1.0, &TIP, &DRAWER), Point::default(), &Fake)
+        let node = view(&items, (first, false), &i18n, 1.0, &TIP, &DRAWER);
+        layout(&node, Point::default(), &Fake)
     }
 
     fn values(l: &Layout, module: &str) -> Vec<u32> {
@@ -232,7 +275,51 @@ mod tests {
     fn an_empty_drawer_says_what_it_is_for() {
         let l = panel(0, 0);
         assert!(l.hits.is_empty());
-        assert_eq!(said(&l).len(), 1);
+        assert_eq!(said(&l).len(), 2);
+        assert!(l.size.h > DRAWER.empty, "a place to drop on, not a line: {:?}", l.size);
+        assert!((l.size.w - panel(1, 0).size.w).abs() < 0.5, "as wide as with files");
+        // Lit while a drag is over it.
+        let i18n = I18n::new(kabuk_i18n::Lang::En);
+        let lit = |over| {
+            let l = layout(
+                &view(&[], (0, over), &i18n, 1.0, &TIP, &DRAWER),
+                Point::default(),
+                &Fake,
+            );
+            l.draws
+                .iter()
+                .any(|d| matches!(d, Draw::Icon { spec, .. } if spec.color == Role::Accent))
+        };
+        assert!(lit(true) && !lit(false));
+    }
+
+    #[test]
+    fn an_arriving_files_picture_is_left_clear_and_its_place_is_known() {
+        let item = |arriving| Item {
+            name: "a.png".into(),
+            picture: Some(7),
+            arriving,
+        };
+        let i18n = I18n::new(kabuk_i18n::Lang::En);
+        let items = [item(true), item(false)];
+        let l = layout(
+            &view(&items, (0, false), &i18n, 1.0, &TIP, &DRAWER),
+            Point::default(),
+            &Fake,
+        );
+        let drawn: Vec<_> = l
+            .draws
+            .iter()
+            .filter_map(|d| match d {
+                Draw::Image { rect, .. } => Some(*rect),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(drawn.len(), 1, "only the one that is there");
+        let at = picture_at(&l, 1, &DRAWER).unwrap();
+        assert!((at.x - (drawn[0].x + drawn[0].w / 2.0)).abs() < 0.5);
+        assert!((at.y - (drawn[0].y + drawn[0].h / 2.0)).abs() < 0.5);
+        assert_eq!(picture_at(&l, 9, &DRAWER), None);
     }
 
     #[test]

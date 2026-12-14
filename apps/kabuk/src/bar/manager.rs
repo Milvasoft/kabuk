@@ -65,6 +65,8 @@ mod apps_host;
 mod battery_host;
 #[path = "calendar_host.rs"]
 mod calendar_host;
+#[path = "drawer_fly_host.rs"]
+mod drawer_fly_host;
 #[path = "drawer_host.rs"]
 mod drawer_host;
 pub use drawer_host::MSG_TEST_DRAWER;
@@ -2128,6 +2130,10 @@ impl Shared {
             }
             drawer_host::MSG_DROPPED => {
                 self.drawer_dropped();
+                Some(0)
+            }
+            drawer_host::MSG_FLY_FRAME => {
+                self.fly_frame();
                 Some(0)
             }
             drawer_host::MSG_PICTURES => {
@@ -4746,7 +4752,7 @@ impl Shared {
                     })
                     .flatten();
                 self.drag_over_app(app);
-                self.drag_over_drawer(m.wparam == kabuk_win::droptarget::TAKEN);
+                self.drag_over_drawer(index, m.wparam == kabuk_win::droptarget::TAKEN);
                 // An auto-hiding bar comes in for a drag as for the mouse: its drawer and
                 // its apps are what the drag is after.
                 if over {

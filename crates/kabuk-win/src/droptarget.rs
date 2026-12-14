@@ -7,13 +7,14 @@ use std::cell::Cell;
 use std::path::PathBuf;
 
 use windows::core::{implement, Ref};
-use windows::Win32::Foundation::POINTL;
-use windows::Win32::System::Com::IDataObject;
+use windows::Win32::Foundation::{POINT, POINTL};
+use windows::Win32::System::Com::{CoCreateInstance, IDataObject, CLSCTX_INPROC_SERVER};
 use windows::Win32::System::Ole::{
     IDropTarget, IDropTarget_Impl, OleInitialize, RegisterDragDrop, RevokeDragDrop, DROPEFFECT, DROPEFFECT_COPY,
     DROPEFFECT_LINK, DROPEFFECT_NONE,
 };
 use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
+use windows::Win32::UI::Shell::{CLSID_DragDropHelper, IDropTargetHelper};
 
 use crate::msgloop::{post_message, Msg};
 use crate::window::Hwnd;
@@ -54,6 +55,9 @@ struct Target {
     drops: Option<Box<dyn Drops>>,
     /// The drag over the window brings files.
     files: Cell<bool>,
+    /// Draws the picture a drag brings (Explorer's of the files) over the window: Windows
+    /// shows it only over windows that ask.
+    picture: Option<IDropTargetHelper>,
 }
 
 impl Target {
@@ -94,6 +98,19 @@ impl Target {
     }
 }
 
+fn point(p: &POINTL) -> POINT {
+    POINT { x: p.x, y: p.y }
+}
+
+/// The effect answered through OLE's pointer.
+fn effect_of(effect: *const DROPEFFECT) -> DROPEFFECT {
+    if effect.is_null() {
+        return DROPEFFECT_NONE;
+    }
+    // SAFETY: not null, OLE's valid pointer.
+    unsafe { *effect }
+}
+
 impl IDropTarget_Impl for Target_Impl {
     fn DragEnter(
         &self,
@@ -106,17 +123,29 @@ impl IDropTarget_Impl for Target_Impl {
             .set(self.drops.is_some() && data.as_ref().is_some_and(crate::dragfiles::brings_files));
         let taken = self.answer(pt, effect);
         self.tell(Some((pt, taken)));
+        if let (Some(p), Some(data)) = (&self.picture, data.as_ref()) {
+            // SAFETY: our own window, the drag's data and a valid point.
+            let _ = unsafe { p.DragEnter(self.window.raw(), data, &point(pt), effect_of(effect)) };
+        }
         Ok(())
     }
 
     fn DragOver(&self, _keys: MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut DROPEFFECT) -> windows::core::Result<()> {
         let taken = self.answer(pt, effect);
         self.tell(Some((pt, taken)));
+        if let Some(p) = &self.picture {
+            // SAFETY: a valid point.
+            let _ = unsafe { p.DragOver(&point(pt), effect_of(effect)) };
+        }
         Ok(())
     }
 
     fn DragLeave(&self) -> windows::core::Result<()> {
         self.tell(None);
+        if let Some(p) = &self.picture {
+            // SAFETY: ends what DragEnter began.
+            let _ = unsafe { p.DragLeave() };
+        }
         Ok(())
     }
 
@@ -129,6 +158,10 @@ impl IDropTarget_Impl for Target_Impl {
     ) -> windows::core::Result<()> {
         let taken = self.answer(pt, effect);
         self.tell(None);
+        if let (Some(p), Some(data)) = (&self.picture, data.as_ref()) {
+            // SAFETY: the drag's data and a valid point.
+            let _ = unsafe { p.Drop(data, &point(pt), effect_of(effect)) };
+        }
         if let (true, Some(drops), Some(data)) = (taken, &self.drops, data.as_ref()) {
             match crate::dragfiles::take(data, &drops.folder(), &std::env::temp_dir()) {
                 Ok(files) => drops.dropped(files),
@@ -159,6 +192,8 @@ impl DragWatch {
             message,
             drops,
             files: Cell::new(false),
+            // SAFETY: a plain COM object of the shell's, on this thread.
+            picture: unsafe { CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) }.ok(),
         }
         .into();
         // SAFETY: a window of this thread and a drop target that lives in OLE's hold.
@@ -208,6 +243,7 @@ mod tests {
             message: MSG,
             drops: None,
             files: Cell::new(false),
+            picture: None,
         }
         .into();
         let mut effect = DROPEFFECT(7);
@@ -265,6 +301,7 @@ mod tests {
             message: crate::msgloop::msg::APP + 907,
             drops: Some(Box::new(Right(taken.clone()))),
             files: Cell::new(false),
+            picture: None,
         }
         .into();
         // A file that is always there and not in the temp folder.

@@ -6,7 +6,8 @@
 //! With `--dock` it draws Rıhtım's dock (opposite `--edge`) with its 8 px distance around it;
 //! with `--tooltip <text>` a tray tooltip with that text (a literal `\n` starts a new line);
 //! with `--apps <n>` and `--tray <n> --tray-more <n>` placeholder app and tray icons (squares);
-//! with `--drawer <n>` that many files in the drawer; with `--volume-panel <percent>` (or `menu`) the volume panel; with `--power-menu` the
+//! with `--drawer <n>` that many files in the drawer, `--drawer-panel <n>` its panel and
+//! `--drawer-held <n>` the card of files dragged out; with `--volume-panel <percent>` (or `menu`) the volume panel; with `--power-menu` the
 //! power menu; with `--quick-panel` the quick settings panel.
 
 use kabuk::bar::geometry::{self, BarSize};
@@ -170,7 +171,29 @@ fn main() {
         };
         kabuk::bar::quick_panel::view(&q, &i18n, 1.0, &kabuk::bar::tooltip::TIP, &s)
     });
-    if let Some(node) = notice.or(volume).or(panel).or(power).or(quick) {
+    // The drawer's panel (`--drawer-panel <n>` with so many files, 0 for an empty one), or
+    // the card of as many files being dragged (`--drawer-held <n>`).
+    let drawer = {
+        use kabuk::bar::drawer_panel::{view, Item, DRAWER};
+        let item = |i: usize| Item {
+            name: ["fotoğraf.jpg", "rapor şubat 2026 son hali.pdf", "notlar.md"][i % 3].into(),
+            picture: (i % 2 == 0).then(|| square(&gpu, 300 + i as u64)),
+            arriving: false,
+        };
+        let i18n = kabuk_i18n::I18n::new(kabuk_i18n::Lang::Tr);
+        let tip = &kabuk::bar::tooltip::TIP;
+        arg("--drawer-panel")
+            .and_then(|n| n.parse::<usize>().ok())
+            .map(|n| {
+                let items: Vec<Item> = (0..n).map(item).collect();
+                view(&items, (0, false), &i18n, 1.0, tip, &DRAWER)
+            })
+            .or_else(|| {
+                let n = arg("--drawer-held")?.parse().ok()?;
+                Some(kabuk::bar::drawer_motion::held(&item(0), n, 1.0, tip, &DRAWER))
+            })
+    };
+    if let Some(node) = notice.or(volume).or(panel).or(power).or(quick).or(drawer) {
         let l = kabuk_ui::node::layout(&node, kabuk_ui::geom::Point::default(), &gpu.text);
         let w = (l.size.w * scale.0).ceil() as u32;
         let hgt = (l.size.h * scale.0).ceil() as u32;
@@ -261,6 +284,7 @@ fn main() {
         drawer: DrawerMark {
             count: number("--drawer"),
             over: false,
+            grown: 0.0,
         },
         keyboard_on: None,
         apps: (0..number("--apps"))

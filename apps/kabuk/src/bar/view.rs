@@ -163,12 +163,13 @@ pub struct BarData {
     pub keyboard_on: Option<(&'static str, u32)>,
 }
 
-/// The drawer as the bar draws it: how many files wait in it, and whether a drag it would
-/// take is over it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// The drawer as the bar draws it: how many files wait in it, whether a drag it would
+/// take is over it, and how much bigger than at rest its icon is (0 at rest).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DrawerMark {
     pub count: usize,
     pub over: bool,
+    pub grown: f32,
 }
 
 /// An app of the apps module as the bar draws it.
@@ -891,7 +892,9 @@ fn drawer(d: &BarData, s: &Style) -> Option<Node> {
         return None;
     }
     let color = if d.drawer.over { Role::Accent } else { s.mod_icon_color };
-    let mut parts = vec![Node::icon("drawer", s.tray_icon, color)];
+    // Growing about its middle, it moves nothing beside it.
+    let icon = Node::icon("drawer", s.tray_icon * (1.0 + d.drawer.grown), color);
+    let mut parts = vec![Node::layer(vec![icon]).size(Some(s.tray_icon), Some(s.tray_icon))];
     if d.drawer.count > 0 {
         parts.push(count_pill(d.drawer.count, s));
     }
@@ -2362,7 +2365,11 @@ mod tests {
         }
         let color = |over: bool| {
             let d = BarData {
-                drawer: DrawerMark { count: 0, over },
+                drawer: DrawerMark {
+                    count: 0,
+                    over,
+                    grown: 0.0,
+                },
                 ..data(&tr)
             };
             render(&d, &tr).draws.iter().find_map(|d| match d {
@@ -2370,6 +2377,19 @@ mod tests {
                 _ => None,
             })
         };
+        let grown = |grown: f32| {
+            let mut d = data(&tr);
+            d.drawer.grown = grown;
+            let l = render(&d, &tr);
+            let icon = l.draws.iter().find_map(|d| match d {
+                Draw::Icon { rect, spec } if spec.name == "drawer" => Some(*rect),
+                _ => None,
+            });
+            (icon.unwrap(), l.hits)
+        };
+        let (rest, big) = (grown(0.0), grown(0.5));
+        assert!(big.0.w > rest.0.w && (big.0.x + big.0.w / 2.0 - rest.0.x - rest.0.w / 2.0).abs() < 0.01);
+        assert_eq!(big.1, rest.1, "what is beside it does not move");
         assert_eq!(color(true), Some(Role::Accent));
         assert_ne!(color(false), Some(Role::Accent));
     }
