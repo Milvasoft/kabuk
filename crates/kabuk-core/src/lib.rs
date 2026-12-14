@@ -8,6 +8,7 @@ pub mod cli;
 pub mod clock;
 pub mod config;
 pub mod desktops;
+pub mod drawer;
 pub mod dropdown;
 pub mod fsutil;
 pub mod fullscreen;

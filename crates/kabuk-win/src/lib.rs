@@ -11,6 +11,7 @@ pub mod cursors;
 pub mod desk_owner;
 pub mod desktop;
 pub mod dpi;
+pub mod dragfiles;
 pub mod droptarget;
 pub mod events;
 pub mod glass;

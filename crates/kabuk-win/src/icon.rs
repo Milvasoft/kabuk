@@ -107,6 +107,78 @@ pub fn shell_item_icon_pixels(name: &str, size: u32) -> Option<Vec<u8>> {
     Some(px)
 }
 
+/// The picture Explorer shows of `file` itself (a photo's, a video's, a document's first
+/// page) within `size`×`size`, centred, as [`shell_item_icon_pixels`] gives it; `None` for
+/// a file without one. COM must be initialised on this thread.
+pub fn file_thumbnail_pixels(file: &str, size: u32) -> Option<Vec<u8>> {
+    use windows::Win32::Foundation::SIZE;
+    use windows::Win32::Graphics::Gdi::{GetDIBits, GetObjectW, BITMAP};
+    use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_THUMBNAILONLY};
+    let side = i32::try_from(size).ok()?;
+    let wide = windows::core::HSTRING::from(file);
+    // SAFETY: a valid name; the item is released when dropped.
+    let factory: IShellItemImageFactory = unsafe { SHCreateItemFromParsingName(&wide, None) }.ok()?;
+    // SAFETY: the item's own image at the size asked; we own the bitmap and delete it below.
+    let bitmap = unsafe { factory.GetImage(SIZE { cx: side, cy: side }, SIIGBF_THUMBNAILONLY) }.ok()?;
+    let mut shape = BITMAP::default();
+    let len = i32::try_from(std::mem::size_of::<BITMAP>()).unwrap_or_default();
+    // SAFETY: a live bitmap and a buffer of the length said.
+    unsafe { GetObjectW(bitmap.into(), len, Some((&raw mut shape).cast())) };
+    let (w, h) = (shape.bmWidth.clamp(0, side), shape.bmHeight.clamp(0, side));
+    let mut info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: u32::try_from(std::mem::size_of::<BITMAPINFOHEADER>()).unwrap_or_default(),
+            biWidth: w,
+            // Negative: top-down rows.
+            biHeight: -h,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let (across, down) = (
+        usize::try_from(w).unwrap_or_default(),
+        usize::try_from(h).unwrap_or_default(),
+    );
+    let mut px = vec![0u8; across * down * BYTES_PER_PIXEL];
+    // SAFETY: (whole block) a memory DC released here; `px` holds the `h` rows of 32-bit
+    // pixels `info` describes; the bitmap is ours to delete.
+    let rows = unsafe {
+        let dc = CreateCompatibleDC(None);
+        let rows = GetDIBits(
+            dc,
+            bitmap,
+            0,
+            h.cast_unsigned(),
+            Some(px.as_mut_ptr().cast()),
+            &mut info,
+            DIB_RGB_COLORS,
+        );
+        let _ = DeleteDC(dc);
+        let _ = DeleteObject(bitmap.into());
+        rows
+    };
+    // Larger than asked: not all of it was read.
+    if rows != h || px.is_empty() || (shape.bmWidth, shape.bmHeight) != (w, h) {
+        return None;
+    }
+    // A picture without any alpha is opaque.
+    if px.chunks_exact(BYTES_PER_PIXEL).all(|p| p[3] == 0) {
+        px.chunks_exact_mut(BYTES_PER_PIXEL).for_each(|p| p[3] = u8::MAX);
+    }
+    premultiply(&mut px);
+    let side = usize::try_from(size).ok()?;
+    let mut out = vec![0u8; side * side * BYTES_PER_PIXEL];
+    let (left, top) = ((side - across) / 2, (side - down) / 2);
+    for (y, row) in px.chunks_exact(across * BYTES_PER_PIXEL).enumerate() {
+        let at = ((top + y) * side + left) * BYTES_PER_PIXEL;
+        out[at..at + row.len()].copy_from_slice(row);
+    }
+    Some(out)
+}
+
 /// Straight-alpha BGRA pixels made premultiplied: each colour times its alpha.
 fn premultiply(px: &mut [u8]) {
     for p in px.chunks_exact_mut(BYTES_PER_PIXEL) {
@@ -318,6 +390,38 @@ mod tests {
             assert_eq!(bright, 0, "{name}: {bright} pixels brighter than their alpha");
         }
         assert!(shell_item_icon_pixels(r"C:\nope\missing.exe", 24).is_none());
+    }
+
+    /// Edge cases: a wide picture (Explorer's own, its corners left clear), a file
+    /// without a picture, a file not there.
+    #[test]
+    fn a_files_own_picture_is_centred_in_a_square() {
+        crate::system::com_init();
+        let dir = tempfile::tempdir().unwrap();
+        // A 40×20 red bitmap: a BMP's two headers and its rows, bottom up.
+        let (w, h) = (40u32, 20u32);
+        let mut bmp = b"BM".to_vec();
+        bmp.extend((54 + w * h * 4).to_le_bytes());
+        bmp.extend([0u8; 4]);
+        for v in [54u32, 40, w, h, 1 | (32 << 16), 0, w * h * 4, 0, 0, 0, 0] {
+            bmp.extend(v.to_le_bytes());
+        }
+        bmp.extend([0u8, 0, 255, 255].repeat((w * h) as usize));
+        let picture = dir.path().join("geniş.bmp");
+        std::fs::write(&picture, bmp).unwrap();
+        let px = file_thumbnail_pixels(&picture.to_string_lossy(), 32).expect("a picture");
+        assert_eq!(px.len(), 32 * 32 * BYTES_PER_PIXEL);
+        assert_eq!(px[3], 0, "the corner is clear");
+        let middle = (16 * 32 + 16) * BYTES_PER_PIXEL;
+        assert!(
+            px[middle + 2] > 200 && px[middle + 3] == u8::MAX,
+            "{:?}",
+            &px[middle..middle + 4]
+        );
+        let text = dir.path().join("a.unknown-kind");
+        std::fs::write(&text, "x").unwrap();
+        assert!(file_thumbnail_pixels(&text.to_string_lossy(), 32).is_none());
+        assert!(file_thumbnail_pixels(&dir.path().join("none.png").to_string_lossy(), 32).is_none());
     }
 
     /// Edge cases: transparent, opaque and half-transparent pixels, the rounding.
