@@ -59,7 +59,7 @@ impl Shared {
         Item {
             name: drawer_panel::name_of(file),
             picture: self.drawer.pictures.loaded.get(&source_of(file)).copied(),
-            arriving: false,
+            ..Item::default()
         }
     }
 

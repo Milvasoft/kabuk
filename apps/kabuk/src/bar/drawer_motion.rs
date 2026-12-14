@@ -64,6 +64,26 @@ pub struct Flight {
     pub delay: f32,
 }
 
+/// How long a row takes to come forward under the mouse or to go back (seconds).
+pub const LIFT: f32 = 0.14;
+
+/// A row coming forward under the mouse (`up`) or going back, since `from` (0-1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lift {
+    pub row: u32,
+    pub up: bool,
+    pub from: f32,
+}
+
+impl Lift {
+    /// How far forward it is `t` seconds after it started.
+    pub fn at(&self, t: f32) -> f32 {
+        let to = if self.up { 1.0 } else { 0.0 };
+        let left = 1.0 - (t / LIFT).clamp(0.0, 1.0);
+        to + (self.from - to) * left * left * left
+    }
+}
+
 /// A bounce that dies out: 0 at both ends of `u` (0-1), first up to about 1.
 fn bounce(u: f32) -> f32 {
     if (0.0..1.0).contains(&u) {
@@ -224,6 +244,24 @@ mod tests {
             let s = way.spot(f.fly * i as f32 / 20.0, 32.0, f).unwrap();
             assert!(s.at.y >= 20.0, "over the screen's edge: {s:?}");
         }
+    }
+
+    #[test]
+    fn a_row_comes_forward_and_goes_back_from_where_it_is() {
+        let up = Lift {
+            row: 0,
+            up: true,
+            from: 0.0,
+        };
+        assert_eq!((up.at(0.0), up.at(LIFT), up.at(9.0)), (0.0, 1.0, 1.0));
+        let half = up.at(LIFT / 3.0);
+        assert!(half > 0.5 && half < 1.0);
+        let back = Lift {
+            up: false,
+            from: half,
+            ..up
+        };
+        assert_eq!((back.at(0.0), back.at(LIFT)), (half, 0.0));
     }
 
     #[test]

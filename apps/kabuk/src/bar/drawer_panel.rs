@@ -34,6 +34,10 @@ pub struct DrawerStyle {
     pub line: f32,
     /// The most rows shown at once; the wheel brings the others.
     pub rows: usize,
+    /// How much a row's picture grows (of its size) and its name moves aside once it has
+    /// come forward under the mouse.
+    pub lift_picture: f32,
+    pub lift_name: f32,
     /// The place to drop files on in an empty drawer: its height and its icon.
     pub empty: f32,
     pub empty_icon: f32,
@@ -48,6 +52,8 @@ pub const DRAWER: DrawerStyle = DrawerStyle {
     pad: 6.0,
     line: 28.0,
     rows: 8,
+    lift_picture: 0.2,
+    lift_name: 4.0,
     empty: 116.0,
     empty_icon: 34.0,
 };
@@ -56,13 +62,16 @@ pub const DRAWER: DrawerStyle = DrawerStyle {
 const ALL_SHARE: f32 = 0.65;
 
 /// A file as its row needs it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Item {
     pub name: String,
     /// The renderer's key of its picture, once loaded.
     pub picture: Option<u64>,
     /// It is still flying here: its picture's place is left clear.
     pub arriving: bool,
+    /// The mouse is on its row, or just was: the row is lit, and this far forward (0-1).
+    pub lit: bool,
+    pub lift: f32,
 }
 
 /// A file's name as the drawer writes it; a drive's whole path, which has none.
@@ -183,23 +192,36 @@ pub fn view(
         let picture = if item.arriving {
             Node::spacer(d.picture, d.picture)
         } else {
-            super::drawer_motion::picture(item, d.picture)
+            // Growing about its middle, it moves nothing beside it.
+            let grown = d.picture * (1.0 + d.lift_picture * item.lift);
+            Node::layer(vec![super::drawer_motion::picture(item, grown)]).size(Some(d.picture), Some(d.picture))
         };
-        let name = Node::row(vec![words(item.name.clone(), Role::Fg, size, name_width)])
+        let name = Node::row(vec![words(item.name.clone(), Role::Fg, size, name_width - d.lift_name)])
             .align(Align::Center)
+            .padding(Insets {
+                left: d.lift_name * item.lift,
+                ..Insets::default()
+            })
             .size(Some(name_width), Some(d.row));
         let remove = Node::row(vec![Node::icon("x", d.remove / 2.0, Role::Dim)])
             .align(Align::Center)
             .size(Some(d.remove), Some(d.remove))
             .hit(REMOVE, at);
-        lines.push(
-            Node::row(vec![picture, name, remove])
-                .gap(d.gap)
-                .align(Align::Center)
-                .size(Some(d.width), Some(d.row))
-                .padding(Insets::symmetric(d.pad, 0.0))
-                .hit(HIT, at),
-        );
+        let row = Node::row(vec![picture, name, remove])
+            .gap(d.gap)
+            .align(Align::Center)
+            .size(Some(d.width), Some(d.row))
+            .padding(Insets::symmetric(d.pad, 0.0))
+            .hit(HIT, at);
+        lines.push(if item.lit {
+            row.paint(Paint {
+                fill: Role::SurfaceAlt,
+                border: Some((Role::SurfaceLine, s.border)),
+                radius: s.radius,
+            })
+        } else {
+            row
+        });
     }
     let hidden = items.len().saturating_sub(d.rows);
     if hidden > 0 {
@@ -245,7 +267,7 @@ mod tests {
             .map(|i| Item {
                 name: format!("dosya {i}.txt"),
                 picture: (i % 2 == 0).then_some(i as u64 + 1),
-                arriving: false,
+                ..Item::default()
             })
             .collect();
         let i18n = I18n::new(kabuk_i18n::Lang::Tr);
@@ -299,6 +321,7 @@ mod tests {
             name: "a.png".into(),
             picture: Some(7),
             arriving,
+            ..Item::default()
         };
         let i18n = I18n::new(kabuk_i18n::Lang::En);
         let items = [item(true), item(false)];
@@ -337,6 +360,47 @@ mod tests {
             y: r.y + r.h / 2.0,
         };
         assert_eq!(l.hit_test(at).map(|h| (h.module, h.value)), Some((REMOVE, 1)));
+    }
+
+    /// Asked for by the user: the row under the mouse comes forward; nothing else moves.
+    #[test]
+    fn the_row_under_the_mouse_comes_forward() {
+        let i18n = I18n::new(kabuk_i18n::Lang::En);
+        let at = |lift: f32| {
+            let item = |n: u64, lift: f32| Item {
+                name: "a.png".into(),
+                picture: Some(n),
+                lit: lift > 0.0,
+                lift,
+                ..Item::default()
+            };
+            let items = [item(1, lift), item(2, 0.0)];
+            layout(
+                &view(&items, (0, false), &i18n, 1.0, &TIP, &DRAWER),
+                Point::default(),
+                &Fake,
+            )
+        };
+        let (rest, up) = (at(0.0), at(1.0));
+        assert_eq!((rest.size, &rest.hits), (up.size, &up.hits));
+        let pictures = |l: &Layout| -> Vec<kabuk_ui::geom::Rect> {
+            l.draws
+                .iter()
+                .filter_map(|d| match d {
+                    Draw::Image { rect, .. } => Some(*rect),
+                    _ => None,
+                })
+                .collect()
+        };
+        let (a, b) = (pictures(&rest), pictures(&up));
+        assert!(
+            b[0].w > a[0].w && b[0].h < DRAWER.row,
+            "bigger, inside its row: {:?}",
+            b[0]
+        );
+        assert!((b[0].x + b[0].w / 2.0 - a[0].x - a[0].w / 2.0).abs() < 0.01);
+        assert_eq!(a[1], b[1]);
+        assert_eq!(up.draws.len(), rest.draws.len() + 1, "the lit row's ground");
     }
 
     #[test]

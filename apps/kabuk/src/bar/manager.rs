@@ -2136,6 +2136,10 @@ impl Shared {
                 self.fly_frame();
                 Some(0)
             }
+            drawer_host::MSG_LIFT_FRAME => {
+                self.lift_frame();
+                Some(0)
+            }
             drawer_host::MSG_PICTURES => {
                 self.drawer_pictures_arrived();
                 Some(0)

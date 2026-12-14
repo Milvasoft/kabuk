@@ -13,7 +13,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kabuk_core::config::shortcut::{Chord, Key, Mods};
 use kabuk_core::drawer::{self, Drawer};
@@ -22,6 +22,7 @@ use kabuk_ui::node::Layout;
 use kabuk_ui::render::WindowSurface;
 use kabuk_win::droptarget::{self, DragWatch, Drops};
 use kabuk_win::msgloop::{self, msg, vk, HotKey, Msg, PxRect, Window, MSG_HOTKEY};
+use kabuk_win::ticker::FrameTicker;
 use kabuk_win::window::Hwnd;
 
 use super::drawer_fly_host::{move_held, Flying};
@@ -29,7 +30,7 @@ use super::motion_host::Shown;
 use super::tooltip::{self, TIP};
 use super::view::hit;
 use super::{timer, Shared, MSG_DRAG};
-use crate::bar::drawer_motion::{self, FLIGHT};
+use crate::bar::drawer_motion::{self, Lift, FLIGHT, LIFT};
 use crate::bar::drawer_panel::{self, Item, DRAWER};
 use crate::bar::pictures::Pictures;
 use crate::bar::popup_keys::{self, Step};
@@ -45,6 +46,8 @@ pub(super) const MSG_LOOKED: u32 = msg::APP + 132;
 pub const MSG_TEST_DRAWER: u32 = msg::APP + 133;
 /// A frame of the screen while files fly into the drawer ([`kabuk_win::ticker`]).
 pub(super) const MSG_FLY_FRAME: u32 = msg::APP + 134;
+/// A frame of the screen while a row comes forward under the mouse or goes back.
+pub(super) const MSG_LIFT_FRAME: u32 = msg::APP + 135;
 /// Ctrl+V while the drawer is open puts the clipboard's picture or files in it. Held as a
 /// hotkey, as a drawer the mouse opened has no keyboard.
 const PASTE: Chord = Chord {
@@ -77,6 +80,10 @@ struct Panel {
     /// The first file shown, and the one the keyboard is on.
     first: usize,
     selected: Option<u32>,
+    /// The rows coming forward under the mouse or going back, since when, and what draws
+    /// them meanwhile.
+    lifts: Vec<(Lift, Instant)>,
+    ticker: Option<FrameTicker>,
     /// The button went down here, on these files.
     press: Option<((i32, i32), Vec<PathBuf>)>,
 }
@@ -502,6 +509,8 @@ impl Shared {
             pinned,
             first: 0,
             selected: None,
+            lifts: Vec::new(),
+            ticker: None,
             press: None,
         });
         self.tell_drawer();
@@ -543,6 +552,7 @@ impl Shared {
     /// The panel laid out from file `first`, with file `selected` drawn selected; asks for
     /// the pictures it misses.
     fn drawer_layout(&mut self, scale: Scale, first: usize, selected: Option<u32>) -> Layout {
+        let moves = self.motion_level() == kabuk_ui::motion::Level::Full;
         let d = &mut self.drawer;
         let side = u32::try_from(scale.px(DRAWER.picture)).unwrap_or(1).max(1);
         if std::mem::replace(&mut d.side, side) != side {
@@ -551,14 +561,25 @@ impl Shared {
         d.pictures.forget_dropped(&self.gpu.images);
         let shown = d.held.files.iter().skip(first).take(DRAWER.rows);
         d.pictures.ask(shown.map(|f| source_of(f)), side);
+        let lifts = d.panel.as_ref().map(|p| p.lifts.as_slice()).unwrap_or_default();
         let items: Vec<Item> = d
             .held
             .files
             .iter()
-            .map(|f| Item {
-                name: drawer_panel::name_of(f),
-                picture: d.pictures.loaded.get(&source_of(f)).copied(),
-                arriving: d.arriving.contains(f),
+            .enumerate()
+            .map(|(i, f)| {
+                let lift = lifts.iter().find(|(l, _)| l.row as usize == i);
+                Item {
+                    name: drawer_panel::name_of(f),
+                    picture: d.pictures.loaded.get(&source_of(f)).copied(),
+                    arriving: d.arriving.contains(f),
+                    lit: lift.is_some(),
+                    // Nothing changes size without full animations.
+                    lift: match lift {
+                        Some((l, since)) if moves => l.at(since.elapsed().as_secs_f32()),
+                        _ => 0.0,
+                    },
+                }
             })
             .collect();
         let node = drawer_panel::view(
@@ -589,6 +610,74 @@ impl Shared {
         p.layout = layout;
         let _ = self.gpu.commit();
         self.tell_drawer();
+    }
+
+    /// The row under the mouse comes forward; the one it left goes back.
+    fn lift_drawer_row(&mut self) {
+        let moves = self.motion_level() == kabuk_ui::motion::Level::Full;
+        let under = self.drawer.panel.as_ref().and_then(|p| {
+            let window = p.shown.window().hwnd();
+            let r = window.window_rect().filter(|_| window.under_cursor())?;
+            let (x, y) = kabuk_win::input::cursor_pos()?;
+            match self.drawer_hit((x - r.left, y - r.top))? {
+                (drawer_panel::HIT | drawer_panel::REMOVE, row) => Some(row),
+                _ => None,
+            }
+        });
+        let Some(p) = self.drawer.panel.as_mut() else { return };
+        let up = p.lifts.iter().find(|(l, _)| l.up).map(|(l, _)| l.row);
+        if up == under {
+            return;
+        }
+        let now = Instant::now();
+        for (l, since) in &mut p.lifts {
+            let to = Some(l.row) == under;
+            if l.up != to {
+                *l = Lift {
+                    from: l.at(since.elapsed().as_secs_f32()),
+                    up: to,
+                    ..*l
+                };
+                *since = now;
+            }
+        }
+        if let Some(row) = under.filter(|r| p.lifts.iter().all(|(l, _)| l.row != *r)) {
+            let from = 0.0;
+            p.lifts.push((Lift { row, up: true, from }, now));
+        }
+        if !moves {
+            p.lifts.retain(|(l, _)| l.up);
+        } else if p.ticker.is_none() {
+            p.ticker = self
+                .control
+                .as_ref()
+                .and_then(|c| FrameTicker::start(c.hwnd(), MSG_LIFT_FRAME).ok());
+        }
+        self.repaint_drawer();
+    }
+
+    /// A frame of rows coming forward or going back; the last one ends it.
+    pub(super) fn lift_frame(&mut self) {
+        let Some(p) = self.drawer.panel.as_mut() else { return };
+        let Some(t) = &p.ticker else { return };
+        t.taken();
+        let over = |since: &Instant| since.elapsed().as_secs_f32() >= LIFT;
+        p.lifts.retain(|(l, since)| l.up || !over(since));
+        if p.lifts.iter().all(|(_, since)| over(since)) {
+            p.ticker = None;
+        }
+        self.repaint_drawer();
+    }
+
+    /// Draws an open panel again where only its rows' looks changed.
+    fn repaint_drawer(&mut self) {
+        let Some(p) = self.drawer.panel.as_ref() else { return };
+        let (scale, first, selected) = (p.scale, p.first, p.selected);
+        let layout = self.drawer_layout(scale, first, selected);
+        let Some(p) = self.drawer.panel.as_mut() else { return };
+        p.shown.repaint(&self.gpu, &layout, &self.look.palette, scale);
+        p.layout = layout;
+        let _ = self.gpu.commit();
     }
 
     pub(super) fn drawer_pictures_arrived(&mut self) {
@@ -701,6 +790,7 @@ impl Shared {
                 msgloop::track_mouse_leave(p.shown.window().hwnd());
                 if m.wparam & msg::MK_LBUTTON == 0 {
                     p.press = None;
+                    self.lift_drawer_row();
                     return Some(0);
                 }
                 let slop = p.scale.px(DRAG_SLOP);
@@ -720,6 +810,7 @@ impl Shared {
                     // Flicked out of the panel before a move on it was seen.
                     self.drawer.to_drag = Some(files);
                 } else if !self.drawer.dragging {
+                    self.lift_drawer_row();
                     self.drawer_hover(self.drawer.bar, false);
                 }
                 Some(0)
@@ -738,6 +829,7 @@ impl Shared {
                     (drawer_panel::HIT, i) if pressed.is_some() => self.open_drawer_file(i),
                     _ => {}
                 }
+                self.lift_drawer_row();
                 Some(0)
             }
             msg::MOUSEWHEEL => {
@@ -747,6 +839,7 @@ impl Shared {
                 let to = drawer_panel::scrolled(p.first, by, count, DRAWER.rows);
                 if std::mem::replace(&mut p.first, to) != to {
                     self.draw_drawer();
+                    self.lift_drawer_row();
                 }
                 Some(0)
             }

@@ -178,7 +178,9 @@ fn main() {
         let item = |i: usize| Item {
             name: ["fotoğraf.jpg", "rapor şubat 2026 son hali.pdf", "notlar.md"][i % 3].into(),
             picture: (i % 2 == 0).then(|| square(&gpu, 300 + i as u64)),
-            arriving: false,
+            lit: i == 1,
+            lift: if i == 1 { 1.0 } else { 0.0 },
+            ..Item::default()
         };
         let i18n = kabuk_i18n::I18n::new(kabuk_i18n::Lang::Tr);
         let tip = &kabuk::bar::tooltip::TIP;
