@@ -149,11 +149,15 @@ async function main() {
   });
   await page.addInitScript(() => {
     const listeners = [];
-    window.chrome = { webview: { postMessage: (m) => window.__toRust(m), addEventListener: (_, f) => listeners.push(f) } };
+    window.__posts = [];
+    window.chrome = { webview: { postMessage: (m) => { window.__posts.push(window.__toRust(m)); }, addEventListener: (_, f) => listeners.push(f) } };
     window.__fromRust = (text) => listeners.forEach((f) => f({ data: text }));
   });
   const settled = async () => {
     const until = Date.now() + TIMEOUT;
+    // What the page just posted may not have reached this side yet: on a slow machine it
+    // would look as if nothing were asked.
+    await page.evaluate(() => Promise.all(window.__posts.splice(0)));
     while ((answered < sent || pending.length) && Date.now() < until) {
       await Promise.all(pending.splice(0));
       await new Promise((r) => setTimeout(r, 20));
@@ -833,10 +837,10 @@ async function main() {
   await address("localhost:11434");
   check(!/ollama_url/.test(toml()) && (await page.locator("[data-refusal]").innerText()).includes("localhost:11434"), "ollama: an address without http refused, and why");
   await address("http://192.168.1.20:11434");
-  check(/ollama_url = "http:\/\/192\.168\.1\.20:11434"/.test(toml()), "ollama: its address written");
-  check((await page.locator(".conn .st").innerText()).includes("192.168.1.20"), "ollama: the status names the address");
+  check(await until(() => /ollama_url = "http:\/\/192\.168\.1\.20:11434"/.test(toml())), "ollama: its address written");
+  check(await until(async () => (await page.locator(".conn .st").innerText()).includes("192.168.1.20")), "ollama: the status names the address");
   await page.click(`[data-set="create.provider"][data-val='"claude"']`); await settled();
-  check((await page.locator("#gen-ollama-url").count()) === 0, "ollama: its address only with Ollama chosen");
+  check(await until(async () => (await page.locator("#gen-ollama-url").count()) === 0), "ollama: its address only with Ollama chosen");
 
   // Create: a wallpaper from a stand-in Ollama; its first answer is too bright and goes
   // back to the model with the reason, the second passes, is previewed and applied.
@@ -882,11 +886,11 @@ async function main() {
   await page.click("[data-genkey]"); await settled();
   await page.fill("#gen-key", KEY);
   await page.click("[data-genkeysave]"); await settled();
-  check((await page.locator("[data-genforget]").count()) === 1, "key: stored, shown as connected");
+  check(await until(async () => (await page.locator("[data-genforget]").count()) === 1), "key: stored, shown as connected");
   check(filesHolding(dir, KEY).length === 0, `key: in no file or log (${filesHolding(dir, KEY).join(", ")})`);
   check(!(await page.content()).includes(KEY), "key: not left in the page");
   await page.click("[data-genforget]"); await settled();
-  check((await page.locator("[data-genkey]").count()) === 1, "key: removed on Disconnect");
+  check(await until(async () => (await page.locator("[data-genkey]").count()) === 1), "key: removed on Disconnect");
 
   // PLAN M19 U17: screen readers name every control. Chromium's own accessibility tree
   // (what Narrator reads through WebView2) on every page and in the states that draw more
