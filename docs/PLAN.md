@@ -573,3 +573,15 @@ Save the windows on screen as a named set and bring the whole set back later, in
 - [x] Windows return to their monitor, workspace and place; a missing monitor falls back to Monitor 1 (main). *`a_saved_desktop_puts_windows_back_and_reports_a_missing_program`; `a_place_stays_inside_the_monitor`.*
 - [x] A missing program is reported, the rest still open. *The same test, and the notice's text in both languages.*
 - [x] Wired end to end: configuration, settings screen, both languages, live reload. *`saved_desktops`, `saved_desktops_become_entries`, `tools/settings-test.js`, and the file written by a save read back by the running shell.*
+
+## M23 · Drawer `[~]`
+
+Files dropped on the bar wait in a drawer there until they are dragged out to where they belong (DECISIONS D112).
+
+**Done criteria**
+- [x] Files dropped on the icon stay in the drawer, also after a restart, and leave it once something took them. *`files_are_taken_where_the_drawer_is_and_stay_where_they_are`, `it_is_the_same_after_a_restart`, `files_go_out_and_come_back_as_they_were`; used on this PC: dropped, opened and dragged out.*
+- [x] It opens under the mouse, also empty. *`an_empty_drawer_says_what_it_is_for`; drawn by `bar_shot --drawer-panel 0`; its opening under the mouse read from this PC's log.*
+- [x] A dropped file is seen going in, and one dragged out is seen under the mouse. *`a_file_hops_from_the_mouse_into_its_row`, `the_icon_bounces_once_a_file_landed`, `a_drag_goes_on_until_the_button_is_let_go_or_esc_is_pressed`; drawn by `bar_shot --drawer-held`; both ran on this PC.*
+- [x] The row under the mouse comes forward. *`the_row_under_the_mouse_comes_forward`, `a_row_comes_forward_and_goes_back_from_where_it_is`.*
+- [ ] Ctrl+V puts the clipboard's picture or files in it. *`a_pasted_bitmap_becomes_an_opaque_png`, `files_are_pasted_as_they_are_dropped`; not yet seen working on the real desktop.*
+- [ ] The integration test `the_drawer_opens_with_the_files_it_held` passes. *Written, never run: the VM for integration tests was deleted on 2026-11-22.*
