@@ -748,6 +748,61 @@ fn a_tray_menu_opened_at_the_screens_corner_moves_beside_its_icon() {
     assert!(wait_until(SETTLE, || before.is_back()).is_some(), "desktop not back");
 }
 
+/// DECISIONS D112: the drawer opens with the files it held when Kabuk last ran, lets go of
+/// one deleted meanwhile, and closes.
+#[test]
+fn the_drawer_opens_with_the_files_it_held() {
+    use kabuk::bar::manager::MSG_TEST_DRAWER;
+    let before = Desktop::now();
+    let sandbox = Sandbox::new();
+    let files = tempfile::tempdir().unwrap();
+    let held: Vec<_> = ["bir.txt", "iki.txt", "yok.txt"]
+        .iter()
+        .map(|n| files.path().join(n))
+        .collect();
+    for f in &held[..2] {
+        std::fs::write(f, "x").unwrap();
+    }
+    let drawer = kabuk_core::drawer::Drawer { files: held.clone() };
+    drawer.save(sandbox.state_dir()).unwrap();
+    let _shell = sandbox.kabuk_with(&["--no-wm"]);
+    assert!(wait_until(STARTUP_TIMEOUT, || sandbox.log_lines("late start done") == 1).is_some());
+    let kept = || kabuk_core::drawer::Drawer::load(sandbox.state_dir()).files;
+    assert!(
+        wait_until(SETTLE, || kept() == held[..2]).is_some(),
+        "the deleted file stayed: {:?}",
+        kept()
+    );
+    let control = kabuk_win::window::message_windows_of_class(CONTROL_CLASS)
+        .into_iter()
+        .find(|w| w.pid() == sandbox.state().kabuk_pid)
+        .expect("bar control window");
+    let post = |wparam: usize| {
+        post_message(
+            control,
+            Msg {
+                id: MSG_TEST_DRAWER,
+                wparam,
+                lparam: 0,
+            },
+        )
+        .unwrap();
+    };
+    post(1);
+    assert!(
+        wait_until(SETTLE, || sandbox
+            .last_log_line(&["drawer opened", "files=2"])
+            .is_some())
+        .is_some(),
+        "{}",
+        story(&sandbox)
+    );
+    post(0);
+    assert!(wait_until(SETTLE, || sandbox.log_lines("drawer closed") == 1).is_some());
+    assert_eq!(sandbox.restore().0, 0);
+    assert!(wait_until(SETTLE, || before.is_back()).is_some(), "desktop not back");
+}
+
 /// DECISIONS D26 (asked for by the user): with `tray_shown = 0` every icon is in the
 /// overflow panel, a click there reaches the program, and raising `tray_shown` in the
 /// file brings icons back to the bar.

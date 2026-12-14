@@ -283,6 +283,20 @@ impl Shared {
         self.open_drawer(self.drawer.bar, false);
     }
 
+    /// The mouse left the icon a moment ago: the drawer closes, unless the mouse is on it
+    /// (the bar may tell that it left after the panel told that it came).
+    pub(super) fn drawer_hide_due(&mut self) {
+        self.kill(timer::DRAWER_HIDE);
+        let on_it = self
+            .drawer
+            .panel
+            .as_ref()
+            .is_some_and(|p| p.shown.window().hwnd().under_cursor());
+        if !on_it {
+            self.close_drawer();
+        }
+    }
+
     /// A click on the icon: opens it with the keyboard, or closes it. One the mouse
     /// opened stays.
     pub(super) fn toggle_drawer(&mut self, bar: usize) {
@@ -310,7 +324,7 @@ impl Shared {
         if let Some(p) = self.drawer.panel.take() {
             drop(p._drops);
             self.retire(Some(p.shown));
-            tracing::debug!("drawer closed");
+            tracing::info!("drawer closed");
         }
     }
 

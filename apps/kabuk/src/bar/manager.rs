@@ -1868,7 +1868,7 @@ impl Shared {
                     }
                     timer::APP_PREVIEW_HIDE => self.hide_app_preview(),
                     timer::DRAWER_OPEN => self.drawer_open_due(),
-                    timer::DRAWER_HIDE => self.close_drawer(),
+                    timer::DRAWER_HIDE => self.drawer_hide_due(),
                     timer::APP_PREVIEW_CLOSING => self.preview_closing_due(),
                     timer::DRIFT => self.drift_step(false),
                     timer::AUTOHIDE => self.autohide_due(),
