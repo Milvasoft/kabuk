@@ -967,7 +967,7 @@ async function main() {
   // The language switches the words.
   await go("lang");
   await page.click(`[data-set="language.language"][data-val='"en"']`); await settled();
-  check((await page.locator(".set-nav").first().innerText()).includes("Appearance"), "English after switching");
+  check(await until(async () => (await page.locator(".set-nav").first().innerText()).includes("Appearance")), "English after switching");
   await page.fill("#set-search", "hot corners"); await settled();
   check((await page.locator(".set-found button").first().innerText()).startsWith("Hot corners"), "search: in the language switched to");
   await page.press("#set-search", "Escape"); await settled();
