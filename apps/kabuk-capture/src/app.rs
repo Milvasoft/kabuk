@@ -1040,8 +1040,9 @@ impl App {
         let size = DIGIT * self.env.text_scale;
         if let Some(d) = &mut self.delay {
             let text = d.left.to_string();
-            d.popup
-                .draw(&self.env, |_| panel(Node::row(vec![words(&text, Role::Fg, size, 600)])));
+            d.popup.draw(&self.env, |_| {
+                panel(&self.env.style, Node::row(vec![words(&text, Role::Fg, size, 600)]))
+            });
             d.popup.window.show();
         }
     }

@@ -159,6 +159,11 @@ pub fn tools<A: Clone + PartialEq>(
     group(row)
 }
 
+/// The name of the tool in hand, where it has nothing to choose.
+pub fn name(env: &Env, hand: &Hand) -> String {
+    env.tr(tool_look(hand.tool()).1)
+}
+
 /// What the tool in hand, or the mark picked, draws with; `None` when there is nothing
 /// to choose. It is no wider than `width` DIPs.
 pub fn options<A: Clone + PartialEq>(

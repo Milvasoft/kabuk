@@ -1220,6 +1220,8 @@ pub mod msg {
     pub const MOUSEHWHEEL: u32 = w::WM_MOUSEHWHEEL;
     /// In a mouse message's `wparam`: the left button is down.
     pub const MK_LBUTTON: usize = 0x0001;
+    /// The same for the middle one.
+    pub const MK_MBUTTON: usize = 0x0010;
     pub const MOUSEMOVE: u32 = w::WM_MOUSEMOVE;
     /// `WM_MOUSELEAVE` (defined in the `Win32_UI_Controls` feature, not enabled here).
     pub const MOUSELEAVE: u32 = 0x02A3;

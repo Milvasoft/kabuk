@@ -103,7 +103,10 @@ impl Scroll {
         let rows = self.stitch.as_ref().map_or(0, Stitch::rows);
         let text = env.tr_args("cap-scrolling", &[("n", rows.into())]);
         self.popup.draw(env, |_| {
-            panel(words(&text, Role::Fg, TEXT * env.text_scale, 500).padding(Insets::symmetric(10.0, 8.0)))
+            panel(
+                &env.style,
+                words(&text, Role::Fg, TEXT * env.text_scale, 500).padding(Insets::symmetric(10.0, 8.0)),
+            )
         });
     }
 

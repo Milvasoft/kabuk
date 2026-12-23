@@ -106,7 +106,7 @@ pub enum Item<'a> {
     },
     /// Laid-out nodes at `scale`, their corner at `at`; not within a turn.
     Nodes {
-        layout: &'a Layout,
+        layout: Cow<'a, Layout>,
         palette: &'a Palette,
         scale: Scale,
         at: (f32, f32),
@@ -680,7 +680,7 @@ mod tests {
         });
         let layout = crate::node::layout(&node, Point::default(), &gpu.text);
         let nodes = Item::Nodes {
-            layout: &layout,
+            layout: Cow::Borrowed(&layout),
             palette: &palette,
             scale: Scale(2.0),
             at: (10.0, 10.0),

@@ -2,6 +2,7 @@
 //! capture bar, the area being chosen, and for a quick markup the drawing tools. What is
 //! chosen goes to [`crate::app::App`].
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -14,8 +15,8 @@ use kabuk_snip::picture::Picture;
 use kabuk_snip::select::{Area, Grip};
 use kabuk_snip::words::Word;
 use kabuk_theme::Color;
-use kabuk_ui::geom::{Rect, Scale};
-use kabuk_ui::node::{Node, Role};
+use kabuk_ui::geom::{Insets, Point, Rect, Scale};
+use kabuk_ui::node::{Node, Paint, Role};
 use kabuk_ui::render::{Item, WindowSurface};
 use kabuk_win::capture::{Device, Freeze, Source};
 use kabuk_win::msgloop::{self, msg, vk, Msg, Pointer, PxRect, Window};
@@ -30,11 +31,11 @@ use crate::overlay::{Key, Overlay, Screen, Shape, Step, Taken, What, Win};
 use crate::paint::Canvas;
 use crate::toolbar::{self, Act, Bar, Swatches};
 use crate::typing::Typing;
-use crate::ui::{divider, group, panel, words, Controls, Look, Placed};
+use crate::ui::{divider, group, panel, stacked, words, Controls, Look, Placed};
 
 pub const CLASS: &str = kabuk_win::restore::CAPTURE_CLASS;
 /// The screen around what is chosen, and before anything is.
-const SHADE: Color = Color {
+pub const SHADE: Color = Color {
     r: 0,
     g: 0,
     b: 0,
@@ -47,6 +48,10 @@ const FROM_AREA: f32 = 10.0;
 const OUTLINE: f32 = 1.5;
 const GRIP: f32 = 9.0;
 const LABEL: f32 = 12.0;
+const LABEL_PAD: (f32, f32) = (9.0, 5.0);
+const LABEL_RADIUS: f32 = 8.0;
+/// Between a bar and its tooltip.
+const TIP_GAP: f32 = 6.0;
 const LENS: f32 = 132.0;
 const LENS_AWAY: f32 = 22.0;
 /// Pixels across the magnifier: odd, so one is in the middle.
@@ -154,8 +159,8 @@ pub struct Frozen {
     /// The bar's monitor.
     home: usize,
     bar: Option<Placed<Do>>,
-    /// The settled area's own bars.
-    second: Vec<Placed<Do>>,
+    /// The settled area's own plate.
+    second: Option<Placed<Do>>,
     hover: Option<(usize, u32)>,
     /// The bar pressed, until the button comes up.
     pressed: Option<(usize, u32)>,
@@ -261,7 +266,7 @@ impl Frozen {
             model,
             shots,
             bar: None,
-            second: Vec::new(),
+            second: None,
             hover: None,
             pressed: None,
             more: false,
@@ -331,7 +336,7 @@ impl Frozen {
     /// The capture bar.
     fn bar(&self, env: &Env) -> Placed<Do> {
         let hover = self.hover.filter(|h| h.0 == 0).map(|h| h.1);
-        let mut c = Controls::new(hover, env.text_scale);
+        let mut c = Controls::new(hover, env.style);
         let what = self.model.what();
         let button = |c: &mut Controls<Do>, a: Do, icon, tip: &str, on| {
             let look = Look {
@@ -437,7 +442,6 @@ impl Frozen {
         }
         row.push(divider());
         row.push(button(&mut c, Do::Close, "x", "cap-close", false));
-        let mut all = vec![panel(group(row))];
         // What the button under the mouse does, or what to do now.
         let tip = hover.and_then(|h| c.tip(h)).map(str::to_string).unwrap_or_else(|| {
             env.tr(match (what, self.model.shape()) {
@@ -448,23 +452,23 @@ impl Frozen {
                 (_, Shape::Free) => "cap-hint-free",
             })
         });
-        all.push(panel(words(&tip, Role::Dim, LABEL * env.text_scale, 500)));
-        let node = Node::column(all).gap(6.0);
+        let tip = words(&tip, Role::Dim, LABEL * env.text_scale, 500);
+        let node = panel(&env.style, stacked(vec![group(row), tip]));
         let scale = self.scale(self.home);
-        let width = self.shots[self.home].area.w as f32;
+        let shot = &self.shots[self.home];
+        // Under a bar of Kabuk's at the top, not over it.
+        let top = (shot.monitor.work_area.top - shot.monitor.rect.top) as f32;
         Placed::new(&env.gpu, c, &node, scale, |(w, _)| {
-            ((width - w) / 2.0, FROM_EDGE * scale.0)
+            ((shot.area.w as f32 - w) / 2.0, top + FROM_EDGE * scale.0)
         })
     }
 
-    /// The bars at the settled area.
-    fn seconds(&self, env: &Env) -> Vec<Placed<Do>> {
-        let Some((screen, area)) = self.model.area().filter(|_| self.model.is_settled()) else {
-            return Vec::new();
-        };
-        let mut out: Vec<Placed<Do>> = Vec::new();
-        let hover = |n: usize| self.hover.filter(|h| h.0 == n).map(|h| h.1);
-        let mut c = Controls::new(hover(1), env.text_scale);
+    /// The plate at the settled area: what can be done with it, and below that what the
+    /// tool in hand draws with or the microphones.
+    fn second(&self, env: &Env) -> Option<Placed<Do>> {
+        let (screen, area) = self.model.area().filter(|_| self.model.is_settled())?;
+        let hover = self.hover.filter(|h| h.0 == 1).map(|h| h.1);
+        let mut c = Controls::new(hover, env.style);
         let icon = |icon, tip: &str, on| Look {
             icon: Some(icon),
             tip: env.tr(tip),
@@ -525,18 +529,8 @@ impl Frozen {
             area.h as f32,
         );
         let gap = FROM_AREA * scale.0;
-        let mut below = local.bottom() + gap;
-        let mut place = |(w, h): (f32, f32), above: bool| {
-            let x = (local.x + (local.w - w) / 2.0).clamp(gap, (shot.w as f32 - w - gap).max(gap));
-            let y = below;
-            below += h + gap / 2.0;
-            // Below the area, above it, or inside it at its bottom.
-            let y = if above { y } else { y.min(shot.h as f32 - h - gap) };
-            (x, y)
-        };
-        let listed = self.lists && self.model.what() == What::Video;
-        let list = listed.then(|| {
-            let mut c = Controls::new(hover(2), env.text_scale);
+        let row = group(row);
+        let more = if self.lists && self.model.what() == What::Video {
             let used = |m: &Microphone| match &self.microphone {
                 Some(id) => *id == m.id,
                 None => m.is_default,
@@ -550,33 +544,45 @@ impl Frozen {
                 };
                 c.button(Do::Hear(n), look)
             });
-            let node = Node::column(rows.collect());
-            (c, node)
-        });
-        let options = self.markup.as_ref().and_then(|m| {
-            let mut c = Controls::new(hover(2), env.text_scale);
-            let shown = (&m.hand, &m.drawing, m.bar, &self.swatches);
-            let node = toolbar::options(&mut c, env, Do::Draw, shown, shot.w as f32 / scale.0 - 4.0 * FROM_AREA)?;
-            Some((c, node))
-        });
-        out.push(Placed::new(&env.gpu, c, &panel(group(row)), scale, |s| place(s, false)));
-        if let Some((c, node)) = list.or(options) {
-            out.push(Placed::new(&env.gpu, c, &panel(node), scale, |s| place(s, true)));
+            Some(Node::column(rows.collect()))
+        } else {
+            // No wider than the row above, so the buttons stay where they are from tool to tool.
+            let width = crate::ui::width(&env.gpu, &row);
+            self.markup.as_ref().and_then(|m| {
+                let shown = (&m.hand, &m.drawing, m.bar, &self.swatches);
+                toolbar::options(&mut c, env, Do::Draw, shown, width)
+            })
+        };
+        let work = self.shots[screen].monitor.work_area;
+        let whole = self.shots[screen].monitor.rect;
+        let lowest = (work.bottom - whole.top) as f32 - gap;
+        let below = local.bottom() + gap;
+        let mut rows: Vec<Node> = std::iter::once(row).chain(more).collect();
+        let tall = kabuk_ui::node::layout(
+            &panel(&env.style, stacked(rows.clone())),
+            Point::default(),
+            &env.gpu.text,
+        )
+        .size
+        .h;
+        // No room below the area: the plate stands at the screen's bottom, its first row
+        // lowest, so that row stays put when the other grows.
+        let y = below.min(lowest - tall * scale.0);
+        if y < below {
+            rows.reverse();
         }
-        // No room below for all of them: the whole stack goes up.
-        let bottom = out.last().map_or(0.0, |p| p.rect().bottom());
-        let over = (bottom + gap - shot.h as f32).max(0.0);
-        for p in &mut out {
-            p.at.1 -= over;
-        }
-        out
+        let node = panel(&env.style, stacked(rows));
+        Some(Placed::new(&env.gpu, c, &node, scale, |(w, _)| {
+            let x = (local.x + (local.w - w) / 2.0).clamp(gap, (shot.w as f32 - w - gap).max(gap));
+            (x, y)
+        }))
     }
 
     /// Draws every monitor.
     pub fn draw(&mut self, env: &Env) {
         self.bar = (!self.model.is_held() && !(self.model.is_settled() && self.model.what() != What::Text))
             .then(|| self.bar(env));
-        self.second = self.seconds(env);
+        self.second = self.second(env);
         for i in 0..self.shots.len() {
             let items = self.items(env, i);
             let drawn = self.shots[i].surface.borrow_mut().draw_board(&env.gpu, &items);
@@ -705,6 +711,9 @@ impl Frozen {
         }
         if self.model.area().is_some_and(|a| a.0 == i) {
             items.extend(self.second.iter().map(|b| b.item(&env.palette)));
+            if let (Some(b), Some((1, n))) = (&self.second, self.hover) {
+                items.extend(tip(env, b, n, (w, h)));
+            }
         }
         items
     }
@@ -792,7 +801,7 @@ impl Frozen {
 
     /// The bar and the control at `p` of monitor `i`.
     fn control(&self, i: usize, p: (i32, i32)) -> Option<(usize, Option<u32>)> {
-        let second = self.second.iter().enumerate().rev().map(|(n, b)| (n + 1, b));
+        let second = self.second.iter().map(|b| (1, b));
         let on = self.model.area().is_some_and(|a| a.0 == i);
         second
             .filter(|_| on)
@@ -804,7 +813,7 @@ impl Frozen {
     fn action(&self, (bar, n): (usize, u32)) -> Option<Do> {
         let placed = match bar {
             0 => self.bar.as_ref(),
-            n => self.second.get(n - 1),
+            _ => self.second.as_ref(),
         };
         placed?.controls.action(n).copied()
     }
@@ -1529,32 +1538,39 @@ pub fn handles(hand: &Hand, d: &Drawing, zoom: f32, k: f32, accent: Color) -> Ve
     items
 }
 
-/// A few words on a dark plate; `place` puts its size somewhere.
-pub fn label(env: &Env, text: &str, place: impl FnOnce((f32, f32)) -> (f32, f32), k: f32) -> Vec<Item<'static>> {
-    use kabuk_ui::render::{Along, Words};
-    let w = Words {
-        text: text.to_string(),
-        font: "Segoe UI".into(),
-        size: LABEL * env.text_scale * k,
-        color: Color::WHITE,
-        bold: false,
-        italic: false,
-        underline: false,
-        across: Along::Middle,
-        down: Along::Middle,
+/// A few words on a small plate of the look's, as the bar's tooltips are; `place` puts its
+/// size somewhere.
+pub fn label<'a>(env: &'a Env, text: &str, place: impl FnOnce((f32, f32)) -> (f32, f32), k: f32) -> Vec<Item<'a>> {
+    let node = words(text, Role::Fg, LABEL * env.text_scale, 500)
+        .padding(Insets::symmetric(LABEL_PAD.0, LABEL_PAD.1))
+        .paint(Paint {
+            fill: env.style.plate.fill,
+            border: Some((Role::SurfaceLine, 1.0)),
+            radius: env.style.plate.radius.min(LABEL_RADIUS),
+        });
+    let layout = kabuk_ui::node::layout(&node, Point::default(), &env.gpu.text);
+    let at = place((layout.size.w * k, layout.size.h * k));
+    vec![Item::Nodes {
+        layout: Cow::Owned(layout),
+        palette: &env.palette,
+        scale: Scale(k),
+        at: (at.0.round(), at.1.round()),
+    }]
+}
+
+/// What control `n` of `bar` does, when that is not written on it: beside the bar, level
+/// with the control, below it when the window (`w` × `h` pixels) has room there.
+pub fn tip<'a, A: Clone + PartialEq>(env: &'a Env, bar: &Placed<A>, n: u32, (w, h): (f32, f32)) -> Vec<Item<'a>> {
+    let (Some(text), Some(on)) = (bar.controls.tip(n), bar.control_rect(n)) else {
+        return Vec::new();
     };
-    let size = (
-        env.gpu.words_width(&w).unwrap_or(0.0) + 14.0 * k,
-        LABEL * env.text_scale * k * 2.0,
-    );
-    let at = place(size);
-    let r = Rect::new(at.0.round(), at.1.round(), size.0.ceil(), size.1.round());
-    vec![
-        Item::Fill {
-            rect: r,
-            color: Color { a: 0.8, ..Color::BLACK },
-            radius: 5.0 * k,
-        },
-        Item::Words { rect: r, words: w },
-    ]
+    let (k, r) = (bar.scale.0, bar.rect());
+    let gap = TIP_GAP * k;
+    let place = |(tw, th): (f32, f32)| {
+        let x = (on.x + (on.w - tw) / 2.0).clamp(gap, (w - tw - gap).max(gap));
+        let below = r.bottom() + gap;
+        let y = if below + th + gap > h { r.y - gap - th } else { below };
+        (x, y)
+    };
+    label(env, text, place, k)
 }

@@ -72,7 +72,7 @@ impl<A: Clone + PartialEq> Popup<A> {
 
     /// Draws what `build` makes, the window as large as that.
     pub fn draw(&mut self, env: &Env, build: impl FnOnce(&mut Controls<A>) -> Node) {
-        let mut c = Controls::new(self.hover, env.text_scale);
+        let mut c = Controls::new(self.hover, env.style);
         let node = build(&mut c);
         let placed = Placed::new(&env.gpu, c, &node, self.scale, |_| (0.0, 0.0));
         let r = placed.rect();

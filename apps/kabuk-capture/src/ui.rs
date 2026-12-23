@@ -1,8 +1,10 @@
 //! The program's own controls, built of nodes: bars of buttons, swatches and rows of
 //! words. Each clickable thing carries its action; a click finds it again by its number.
 
+use std::borrow::Cow;
+
 use kabuk_ui::geom::{Insets, Point, Rect, Scale};
-use kabuk_ui::node::{Align, FontRole, Layout, Node, Paint, Role, Span, TextSpec};
+use kabuk_ui::node::{Align, Axis, FontRole, Layout, Node, Paint, Role, Span, TextSpec};
 use kabuk_ui::render::{Gpu, Item, Palette};
 use kabuk_win::msgloop::PxRect;
 use kabuk_win::uia;
@@ -13,11 +15,18 @@ const HIT: &str = "capture";
 /// Sizes in DIPs.
 const BUTTON: f32 = 34.0;
 const BUTTON_PAD: f32 = 10.0;
-const RADIUS: f32 = 8.0;
 const ICON: f32 = 18.0;
+/// The three dots are as wide as its stroke: thicker than the other icons'.
+const MORE: &str = "more";
+const MORE_STROKE: f32 = 3.0;
 const GAP: f32 = 2.0;
 const PANEL_PAD: f32 = 6.0;
-const PANEL_RADIUS: f32 = 13.0;
+/// Between the rows of one plate, above and below the line that parts them.
+const ROW_GAP: f32 = 6.0;
+const HAIR: f32 = 1.0;
+/// How much of the accent is behind what is chosen, in percent.
+pub const ON_TINT: u8 = 18;
+pub const ON: Role = Role::AccentTint(ON_TINT);
 const TEXT: f32 = 13.0;
 const LINE: (f32, f32) = (1.0, 20.0);
 const LINE_PAD: f32 = 5.0;
@@ -26,11 +35,38 @@ const SWATCH_BOX: f32 = 26.0;
 /// How finely a swatch's round edge is drawn, in pixels across.
 const SWATCH_PX: u32 = 72;
 
+/// What the look gives every control.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Style {
+    pub text_scale: f32,
+    /// A floating bar's or menu's plate.
+    pub plate: Paint,
+}
+
+impl Style {
+    /// A button's corners, as far inside the plate's as the button is.
+    pub fn button_radius(&self) -> f32 {
+        (self.plate.radius - PANEL_PAD).clamp(0.0, BUTTON / 2.0)
+    }
+
+    fn border(&self) -> f32 {
+        self.plate.border.map_or(0.0, |b| b.1)
+    }
+}
+
+/// One control's action, and what it is called.
+struct Control<A> {
+    action: A,
+    name: String,
+    /// The name is not written on it.
+    is_silent: bool,
+}
+
 /// What is built, and the action behind each number.
 pub struct Controls<A> {
-    actions: Vec<(A, String)>,
+    actions: Vec<Control<A>>,
     hover: Option<u32>,
-    text_scale: f32,
+    style: Style,
 }
 
 /// A button's looks.
@@ -47,16 +83,20 @@ pub struct Look<'a> {
 }
 
 impl<A: Clone + PartialEq> Controls<A> {
-    pub fn new(hover: Option<u32>, text_scale: f32) -> Controls<A> {
+    pub fn new(hover: Option<u32>, style: Style) -> Controls<A> {
         Controls {
             actions: Vec::new(),
             hover,
-            text_scale,
+            style,
         }
     }
 
-    fn number(&mut self, action: A, tip: String) -> u32 {
-        self.actions.push((action, tip));
+    fn number(&mut self, action: A, name: String, is_silent: bool) -> u32 {
+        self.actions.push(Control {
+            action,
+            name,
+            is_silent,
+        });
         self.actions.len() as u32 - 1
     }
 
@@ -64,13 +104,18 @@ impl<A: Clone + PartialEq> Controls<A> {
         let hovered = !look.off && self.hover == Some(self.actions.len() as u32);
         let (fill, ink) = match (look.main, look.on) {
             (true, _) => (Role::AccentFill, Role::OnAccent),
-            (_, true) => (Role::SurfaceSel, Role::Accent),
-            _ if hovered => (Role::Surface, Role::Fg),
+            (_, true) => (ON, Role::Accent),
+            _ if hovered => (Role::SurfaceSel, Role::Fg),
             _ => (Role::Clear, if look.off { Role::Faint } else { Role::Fg }),
         };
         let mut inside = Vec::new();
-        inside.extend(look.icon.map(|i| Node::icon(i, ICON, ink)));
-        inside.extend(look.text.map(|t| self.words(t, ink, 500)));
+        inside.extend(look.icon.map(|i| match i {
+            MORE => Node::icon(i, ICON, ink).stroke(MORE_STROKE),
+            _ => Node::icon(i, ICON, ink),
+        }));
+        // Letters need more contrast than an icon: the accent is behind them, not in them.
+        let letters = if look.on && !look.main { Role::Fg } else { ink };
+        inside.extend(look.text.map(|t| self.words(t, letters, 500)));
         let plain = look.text.is_none();
         let node = Node::row(inside)
             .gap(7.0)
@@ -82,28 +127,29 @@ impl<A: Clone + PartialEq> Controls<A> {
             .paint(Paint {
                 fill,
                 border: (hovered && look.main).then_some((Role::Fg, 1.0)),
-                radius: RADIUS,
+                radius: self.style.button_radius(),
             });
         if look.off {
             return node;
         }
-        let tip = if look.tip.is_empty() {
-            look.text.unwrap_or_default().to_string()
-        } else {
+        let silent = !look.tip.is_empty();
+        let name = if silent {
             look.tip
+        } else {
+            look.text.unwrap_or_default().to_string()
         };
-        let n = self.number(action, tip);
+        let n = self.number(action, name, silent);
         node.hit(HIT, n)
     }
 
     /// A round colour.
     pub fn swatch(&mut self, action: A, key: u64, on: bool, tip: String) -> Node {
         let hovered = self.hover == Some(self.actions.len() as u32);
-        let n = self.number(action, tip);
+        let n = self.number(action, tip, true);
         Node::layer(vec![Node::picture(key, SWATCH, SWATCH)])
             .size(Some(SWATCH_BOX), Some(SWATCH_BOX))
             .paint(Paint {
-                fill: if hovered { Role::Surface } else { Role::Clear },
+                fill: if hovered { Role::SurfaceSel } else { Role::Clear },
                 border: on.then_some((Role::Accent, 2.0)),
                 radius: SWATCH_BOX,
             })
@@ -112,7 +158,7 @@ impl<A: Clone + PartialEq> Controls<A> {
 
     /// Any node made clickable.
     pub fn area(&mut self, action: A, node: Node, tip: String) -> Node {
-        let n = self.number(action, tip);
+        let n = self.number(action, tip, true);
         node.hit(HIT, n)
     }
 
@@ -121,11 +167,11 @@ impl<A: Clone + PartialEq> Controls<A> {
     }
 
     pub fn words(&self, text: &str, color: Role, weight: u16) -> Node {
-        words(text, color, TEXT * self.text_scale, weight)
+        words(text, color, TEXT * self.style.text_scale, weight)
     }
 
     pub fn action(&self, n: u32) -> Option<&A> {
-        self.actions.get(n as usize).map(|(a, _)| a)
+        self.actions.get(n as usize).map(|c| &c.action)
     }
 
     /// How many can be pressed.
@@ -133,8 +179,14 @@ impl<A: Clone + PartialEq> Controls<A> {
         self.actions.len() as u32
     }
 
+    fn name(&self, n: u32) -> Option<&str> {
+        self.actions.get(n as usize).map(|c| c.name.as_str())
+    }
+
+    /// What the control does, when that is not written on it.
     pub fn tip(&self, n: u32) -> Option<&str> {
-        self.actions.get(n as usize).map(|(_, t)| t.as_str())
+        let c = self.actions.get(n as usize)?;
+        (c.is_silent && !c.name.is_empty()).then_some(c.name.as_str())
     }
 
     /// The parts of `layout` for screen readers, drawn at `at` in its window's pixels.
@@ -145,7 +197,7 @@ impl<A: Clone + PartialEq> Controls<A> {
                 let px = |v: f32, by: f32| (v * scale.0 + by).round() as i32;
                 Some(uia::Part {
                     id: uia::part_id(HIT, p.hit.value),
-                    name: self.tip(p.hit.value).filter(|t| !t.is_empty())?.to_string(),
+                    name: self.name(p.hit.value).filter(|t| !t.is_empty())?.to_string(),
                     click: (px(p.reach.x, at.0), px(p.reach.y, at.1)),
                     role: uia::Role::Button,
                     rect: PxRect {
@@ -190,7 +242,7 @@ pub fn wrapped(gpu: &Gpu, children: Vec<Node>, width: f32) -> Node {
     let line = divider();
     let mut rows: Vec<(Vec<Node>, f32)> = Vec::new();
     for child in children {
-        let w = kabuk_ui::node::layout(&child, Point::default(), &gpu.text).size.w;
+        let w = self::width(gpu, &child);
         match rows.last_mut() {
             Some((row, used)) if *used + GAP + w <= width => {
                 row.push(child);
@@ -218,16 +270,33 @@ pub fn divider() -> Node {
     .padding(Insets::symmetric(LINE_PAD, 0.0))
 }
 
-/// A floating bar around `child`.
-pub fn panel(child: Node) -> Node {
+/// `rows` below each other on one plate, a line across it between them.
+pub fn stacked(rows: Vec<Node>) -> Node {
+    let mut all = Vec::new();
+    for row in rows {
+        if !all.is_empty() {
+            all.push(Node::spacer(HAIR, HAIR).fill(Axis::Row, 0.0).paint(Paint {
+                fill: Role::Line,
+                border: None,
+                radius: 0.0,
+            }));
+        }
+        all.push(row);
+    }
+    Node::column(all).gap(ROW_GAP)
+}
+
+/// How wide (DIPs) `node` is by itself.
+pub fn width(gpu: &Gpu, node: &Node) -> f32 {
+    kabuk_ui::node::layout(node, Point::default(), &gpu.text).size.w
+}
+
+/// A floating bar around `child`: the look's own plate.
+pub fn panel(style: &Style, child: Node) -> Node {
     Node::column(vec![child])
         .align(Align::Center)
-        .padding(Insets::all(PANEL_PAD))
-        .paint(Paint {
-            fill: Role::Desk,
-            border: Some((Role::GlassLine, 1.0)),
-            radius: PANEL_RADIUS,
-        })
+        .padding(Insets::all(PANEL_PAD + style.border()))
+        .paint(style.plate)
 }
 
 /// Something laid out, and where it is drawn (pixels of its window).
@@ -273,6 +342,13 @@ impl<A: Clone + PartialEq> Placed<A> {
         })
     }
 
+    /// Where control `n` is, in the window's pixels.
+    pub fn control_rect(&self, n: u32) -> Option<Rect> {
+        let (r, _) = self.layout.hits.iter().find(|(_, h)| h.value == n)?;
+        let k = self.scale.0;
+        Some(Rect::new(self.at.0 + r.x * k, self.at.1 + r.y * k, r.w * k, r.h * k))
+    }
+
     /// The number of the control at `p`.
     pub fn hit(&self, p: (i32, i32)) -> Option<u32> {
         let p = Point {
@@ -284,7 +360,7 @@ impl<A: Clone + PartialEq> Placed<A> {
 
     pub fn item<'a>(&'a self, palette: &'a Palette) -> Item<'a> {
         Item::Nodes {
-            layout: &self.layout,
+            layout: Cow::Borrowed(&self.layout),
             palette,
             scale: self.scale,
             at: self.at,
@@ -329,6 +405,16 @@ mod tests {
     //! between controls.
     use super::*;
 
+    fn style(radius: f32) -> Style {
+        Style {
+            text_scale: 1.0,
+            plate: Paint {
+                radius,
+                ..kabuk_ui::skin::plate(kabuk_core::config::Look::Ada)
+            },
+        }
+    }
+
     #[test]
     fn a_bar_too_wide_for_its_place_gets_another_row() {
         let gpu = Gpu::new().unwrap();
@@ -351,7 +437,7 @@ mod tests {
     #[test]
     fn a_click_finds_its_action() {
         let gpu = Gpu::new().unwrap();
-        let mut c = Controls::new(None, 1.0);
+        let mut c = Controls::new(None, style(22.0));
         let look = |off| Look {
             icon: Some("pen"),
             tip: "Pen".into(),
@@ -376,6 +462,63 @@ mod tests {
             (parts[0].name.as_str(), parts[0].rect.x, parts[0].rect.w),
             ("Pen", 100, 68)
         );
+    }
+
+    /// Found by the user: two black bars, one below the other. What belongs together is on
+    /// one plate, a line as wide as its rows between them.
+    #[test]
+    fn rows_that_belong_together_share_one_plate() {
+        let gpu = Gpu::new().unwrap();
+        let s = style(22.0);
+        let row = |w| Node::spacer(w, 20.0);
+        let of = |n: Node| kabuk_ui::node::layout(&n, Point::default(), &gpu.text);
+        let l = of(panel(&s, stacked(vec![row(200.0), row(90.0)])));
+        let fills = |role| {
+            let drawn = l.draws.iter().filter_map(move |d| match d {
+                kabuk_ui::node::Draw::Panel { rect, paint } if paint.fill == role => Some(*rect),
+                _ => None,
+            });
+            drawn.collect::<Vec<Rect>>()
+        };
+        assert_eq!(fills(Role::Surface).len(), 1);
+        let line = fills(Role::Line);
+        assert_eq!((line.len(), line[0].w, line[0].h), (1, 200.0, HAIR));
+        // One row has no line.
+        let one = of(panel(&s, stacked(vec![row(200.0)])));
+        assert_eq!(one.draws.len(), 1);
+    }
+
+    #[test]
+    fn buttons_follow_the_plates_corners() {
+        assert_eq!(style(0.0).button_radius(), 0.0);
+        assert_eq!(style(3.0).button_radius(), 0.0);
+        assert_eq!(style(14.0).button_radius(), 14.0 - PANEL_PAD);
+        assert_eq!(style(999.0).button_radius(), BUTTON / 2.0);
+    }
+
+    /// A tooltip says only what is not written on the control; screen readers get both.
+    #[test]
+    fn only_a_control_without_words_has_a_tip() {
+        let gpu = Gpu::new().unwrap();
+        let mut c = Controls::new(None, style(22.0));
+        let pen = Look {
+            icon: Some("pen"),
+            tip: "Pen".into(),
+            ..Look::default()
+        };
+        let save = Look {
+            text: Some("Save"),
+            ..Look::default()
+        };
+        let node = group(vec![c.button("a", pen), c.button("b", save)]);
+        assert_eq!((c.tip(0), c.tip(1), c.tip(2)), (Some("Pen"), None, None));
+        let placed = Placed::new(&gpu, c, &node, Scale(2.0), |_| (10.0, 20.0));
+        assert_eq!(placed.parts()[1].name, "Save");
+        assert_eq!(
+            placed.control_rect(0),
+            Some(Rect::new(10.0, 20.0, 2.0 * BUTTON, 2.0 * BUTTON))
+        );
+        assert_eq!(placed.control_rect(2), None);
     }
 
     #[test]

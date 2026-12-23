@@ -268,7 +268,10 @@ impl Recorder {
         if let Some(d) = &mut self.digit {
             let text = self.count.to_string();
             d.draw(env, |_| {
-                panel(words(&text, Role::Fg, size, 600).padding(Insets::symmetric(24.0, 0.0)))
+                panel(
+                    &env.style,
+                    words(&text, Role::Fg, size, 600).padding(Insets::symmetric(24.0, 0.0)),
+                )
             });
             d.window.show();
         }
@@ -313,7 +316,7 @@ impl Recorder {
                 "cap-discard",
                 false,
             ));
-            panel(group(row))
+            panel(&env.style, group(row))
         });
         self.shown = time;
     }

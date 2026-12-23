@@ -222,18 +222,26 @@ impl Player {
     /// The picture's place: between the upper bars and the timeline.
     fn view(&self) -> Rect {
         let gap = GAP * self.k();
-        let (w, h) = (self.stage.size.0 as f32, self.stage.size.1 as f32);
-        let bars = self.stage.bars.iter().take(3).map(Placed::rect);
-        let (mut top, mut bottom) = (gap, h - gap);
+        let w = self.stage.size.0 as f32;
+        let (top, bottom) = self.stage.strips;
+        let (top, bottom) = (top + gap, bottom - gap);
+        Rect::new(gap, top, (w - 2.0 * gap).max(1.0), (bottom - top).max(1.0))
+    }
+
+    /// Where the strips that `bars` stand on end and begin; the timeline is on the lower.
+    fn strips(&self, bars: &[Placed<Do>]) -> (f32, f32) {
+        let gap = GAP * self.k();
+        let h = self.stage.size.1 as f32;
+        let bars = bars.iter().take(3).map(Placed::rect);
+        let (mut top, mut bottom) = (0.0f32, h);
         for r in bars {
             if r.y < h / 2.0 {
                 top = top.max(r.bottom() + gap);
             } else {
-                bottom = bottom.min(r.y - gap);
+                bottom = bottom.min(r.y);
             }
         }
-        bottom -= LINE_BOX * self.k();
-        Rect::new(gap, top, (w - 2.0 * gap).max(1.0), (bottom - top).max(1.0))
+        (top.round(), (bottom - LINE_BOX * self.k()).round())
     }
 
     /// Where the film's picture is in it, whole.
@@ -254,7 +262,7 @@ impl Player {
     fn track(&self) -> Rect {
         let (v, k) = (self.view(), self.k());
         let side = 2.0 * HANDLE * k;
-        let middle = v.bottom() + LINE_BOX * k / 2.0;
+        let middle = self.stage.strips.1 + LINE_BOX * k / 2.0;
         Rect::new(
             v.x + side,
             middle - LINE * k / 2.0,
@@ -281,7 +289,7 @@ impl Player {
         let size = (self.stage.size.0 as f32, self.stage.size.1 as f32);
         let stage = &self.stage;
         let mut bars: Vec<Placed<Do>> = Vec::new();
-        let make = |bars: &Vec<Placed<Do>>| Controls::new(stage.hover(bars.len()), env.text_scale);
+        let make = |bars: &Vec<Placed<Do>>| Controls::new(stage.hover(bars.len()), env.style);
         let icon = |c: &mut Controls<Do>, a: Do, icon: &'static str, tip: &str, on: bool| {
             let look = Look {
                 icon: Some(icon),
@@ -311,7 +319,7 @@ impl Player {
             icon(&mut c, Do::New(What::Video), "cam", "cap-new-video", false),
             icon(&mut c, Do::OpenFile, "folder", "cap-open", false),
         ];
-        bars.push(Placed::new(&env.gpu, c, &panel(group(row)), scale, |_| (gap, gap)));
+        bars.push(Placed::new(&env.gpu, c, &group(row), scale, |_| (gap, gap)));
         let mut c = make(&bars);
         let row = vec![
             icon(&mut c, Do::Copy, "copy", "cap-copy", false),
@@ -319,7 +327,7 @@ impl Player {
             icon(&mut c, Do::Share, "share", "cap-share", false),
             icon(&mut c, Do::Menu, "more", "cap-menu", self.menu),
         ];
-        bars.push(Placed::new(&env.gpu, c, &panel(group(row)), scale, |(w, _)| {
+        bars.push(Placed::new(&env.gpu, c, &group(row), scale, |(w, _)| {
             (size.0 - w - gap, gap)
         }));
         let mut c = make(&bars);
@@ -377,10 +385,10 @@ impl Player {
                 (false, self.gif.is_some(), false),
             ));
         }
-        bars.push(Placed::new(&env.gpu, c, &panel(group(row)), scale, |(w, h)| {
+        bars.push(Placed::new(&env.gpu, c, &group(row), scale, |(w, h)| {
             ((size.0 - w) / 2.0, size.1 - gap - h)
         }));
-        let top = bars[1].rect().bottom() + gap / 2.0;
+        let top = bars[1].rect().bottom() + gap;
         let over_line = bars[2].rect().y - LINE_BOX * k - gap;
         if let Some(g) = &self.gif {
             let mut c = make(&bars);
@@ -411,7 +419,7 @@ impl Player {
                 column.push(label(&env.tr("cap-gif-long")));
             }
             column.push(group(row));
-            let node = panel(Node::column(column).gap(6.0));
+            let node = panel(&env.style, Node::column(column).gap(6.0));
             bars.push(Placed::new(&env.gpu, c, &node, scale, |(w, h)| {
                 ((size.0 - w) / 2.0, over_line - h)
             }));
@@ -427,7 +435,7 @@ impl Player {
             .filter(|(.., shown)| *shown)
             .map(|(a, i, key, _)| said(&mut c, a, Some(i), key, (false, false, false)).size(Some(MENU), Some(MENU_ROW)))
             .collect();
-            let node = panel(Node::column(rows));
+            let node = panel(&env.style, Node::column(rows));
             bars.push(Placed::new(&env.gpu, c, &node, scale, |(w, _)| (size.0 - w - gap, top)));
         }
         if self.asking {
@@ -438,6 +446,7 @@ impl Player {
                 said(&mut c, Do::Stay, None, "cap-cancel", (false, false, false)),
             ];
             let node = panel(
+                &env.style,
                 Node::column(vec![
                     words(&env.tr("cap-ask-video"), Role::Fg, HINT * env.text_scale, 600),
                     group(row),
@@ -449,6 +458,7 @@ impl Player {
                 ((size.0 - w) / 2.0, (size.1 - h) / 2.0)
             }));
         }
+        self.stage.strips = self.strips(&bars);
         self.stage.bars = bars;
     }
 
@@ -466,11 +476,10 @@ impl Player {
     }
 
     fn items<'a>(&'a self, env: &'a Env, place: Option<Rect>) -> Vec<Item<'a>> {
-        let (w, h) = (self.stage.size.0 as f32, self.stage.size.1 as f32);
         let k = self.k();
         let accent = env.palette.get(Role::Accent);
         let fill = |rect, color, radius| Item::Fill { rect, color, radius };
-        let mut items = vec![fill(Rect::new(0.0, 0.0, w, h), env.palette.get(Role::Desk), 0.0)];
+        let mut items = self.stage.ground(env);
         if let Some(to) = place.filter(|_| self.has_picture) {
             items.push(Item::Picture {
                 key: self.key,
@@ -482,7 +491,7 @@ impl Player {
         }
         let t = self.track();
         let x = |ms| t.x + t.w * self.line.share(ms);
-        items.push(fill(t, env.palette.get(Role::Line), t.h / 2.0));
+        items.push(fill(t, env.palette.get(Role::Faint), t.h / 2.0));
         let from = if self.line.trims { x(self.line.from) } else { t.x };
         let to = if self.line.trims {
             x(self.line.to)
@@ -517,11 +526,7 @@ impl Player {
             fill: Some(env.palette.get(Role::Fg)),
             line: None,
         });
-        items.extend(self.stage.bars.iter().map(|b| b.item(&env.palette)));
-        if let Some(tip) = self.stage.tip().filter(|_| !self.menu && !self.asking) {
-            let v = self.view();
-            items.extend(crate::screen::label(env, &tip, |(tw, _)| ((w - tw) / 2.0, v.y), k));
-        }
+        items.extend(self.stage.over(env, self.asking, !self.menu && !self.asking));
         items
     }
 
@@ -561,7 +566,7 @@ impl Player {
                     self.line.press(self.share_at(p.0), reach);
                     self.go();
                     self.draw(env);
-                } else {
+                } else if !self.stage.on_strip(p) {
                     want = self.act(env, Do::Play);
                 }
             }

@@ -249,10 +249,18 @@ impl Editor {
 
     fn view_with(&self, bars: &[Placed<Do>]) -> Rect {
         let gap = GAP * self.k();
-        let (w, h) = (self.stage.size.0 as f32, self.stage.size.1 as f32);
+        let w = self.stage.size.0 as f32;
+        let (top, bottom) = self.strips(bars);
+        let (top, bottom) = (top + gap, bottom - gap);
+        Rect::new(gap, top, (w - 2.0 * gap).max(1.0), (bottom - top).max(1.0))
+    }
+
+    /// Where the strips that `bars` stand on end and begin.
+    fn strips(&self, bars: &[Placed<Do>]) -> (f32, f32) {
+        let gap = GAP * self.k();
+        let h = self.stage.size.1 as f32;
         let middle = h / 2.0;
-        let mut top = gap;
-        let mut bottom = h - gap;
+        let (mut top, mut bottom) = (0.0f32, h);
         for r in bars.iter().map(Placed::rect) {
             if r.y < middle {
                 top = top.max(r.bottom() + gap);
@@ -264,7 +272,7 @@ impl Editor {
         if let Some(tools) = bars.get(TOOLS).map(Placed::rect) {
             top = top.max(tools.bottom() + gap / 2.0 + tools.h + gap);
         }
-        Rect::new(gap, top, (w - 2.0 * gap).max(1.0), (bottom - top).max(1.0))
+        (top.round(), bottom.round())
     }
 
     /// How many of the bars belong to the window; the rest lie over the picture.
@@ -334,7 +342,7 @@ impl Editor {
         let width = self.stage.size.0 as f32;
         let mut bars: Vec<Placed<Do>> = Vec::new();
         let stage = &self.stage;
-        let make = |bars: &Vec<Placed<Do>>| Controls::new(stage.hover(bars.len()), env.text_scale);
+        let make = |bars: &Vec<Placed<Do>>| Controls::new(stage.hover(bars.len()), env.style);
         let icon = |c: &mut Controls<Do>, a: Do, icon: &'static str, tip: &str, on: bool| {
             let look = Look {
                 icon: Some(icon),
@@ -350,7 +358,7 @@ impl Editor {
             icon(&mut c, Do::New(What::Video), "cam", "cap-new-video", false),
             icon(&mut c, Do::OpenFile, "folder", "cap-open", false),
         ];
-        bars.push(Placed::new(&env.gpu, c, &panel(group(row)), scale, |_| (gap, gap)));
+        bars.push(Placed::new(&env.gpu, c, &group(row), scale, |_| (gap, gap)));
         let mut c = make(&bars);
         let mut row = Vec::new();
         if self.doc.is_some() {
@@ -365,10 +373,11 @@ impl Editor {
             "cap-menu",
             self.menu == Some(Menu::More),
         ));
-        bars.push(Placed::new(&env.gpu, c, &panel(group(row)), scale, |(w, _)| {
+        bars.push(Placed::new(&env.gpu, c, &group(row), scale, |(w, _)| {
             (width - w - gap, gap)
         }));
         let Some(d) = &self.doc else {
+            self.stage.strips = self.strips(&bars);
             self.stage.bars = bars;
             return self.over(env);
         };
@@ -391,9 +400,9 @@ impl Editor {
             divider(),
         ];
         row.push(icon(&mut c, Do::Read, "scan-text", "cap-scan", reading));
-        let tools = Placed::new(&env.gpu, c, &panel(group(row)), scale, |(w, _)| {
+        let tools = Placed::new(&env.gpu, c, &group(row), scale, |(w, _)| {
             let y = if w + 2.0 * sides > width {
-                first.bottom() + gap
+                first.bottom() + gap / 2.0
             } else {
                 gap
             };
@@ -405,7 +414,11 @@ impl Editor {
         let second = match &d.mode {
             Mode::Draw => {
                 let shown = (&d.hand, &d.drawing, self.bar, &self.swatches);
-                toolbar::options(&mut c, env, Do::Draw, shown, width / scale.0 - 4.0 * GAP)
+                let options = toolbar::options(&mut c, env, Do::Draw, shown, width / scale.0 - 4.0 * GAP);
+                options.or_else(|| {
+                    let name = toolbar::name(env, &d.hand);
+                    Some(words(&name, Role::Dim, TEXT * env.text_scale, 500).size(None, Some(MENU_ROW)))
+                })
             }
             Mode::Crop(_) => {
                 let text = env.tr("cap-crop-done");
@@ -421,7 +434,7 @@ impl Editor {
             Mode::Read => Some(read_row(env, &mut c, d)),
         };
         if let Some(node) = second {
-            bars.push(Placed::new(&env.gpu, c, &panel(node), scale, |(w, _)| {
+            bars.push(Placed::new(&env.gpu, c, &node, scale, |(w, _)| {
                 ((width - w) / 2.0, below)
             }));
         }
@@ -430,7 +443,7 @@ impl Editor {
         let at = bars.len();
         let hover = self.stage.hover(at);
         let zoom_bar = |z: f32| {
-            let mut c = Controls::new(hover, env.text_scale);
+            let mut c = Controls::new(hover, env.style);
             let percent = format!("{:.0} %", z * 100.0);
             let whole = Look {
                 text: Some(&percent),
@@ -446,7 +459,7 @@ impl Editor {
                 icon(&mut c, Do::Zoom(1), "plus", "cap-zoom-in", false),
                 icon(&mut c, Do::Fit, "fit", "cap-fit", self.zoom.is_none()),
             ];
-            Placed::new(&env.gpu, c, &panel(group(row)), scale, |(w, h)| {
+            Placed::new(&env.gpu, c, &group(row), scale, |(w, h)| {
                 ((width - w) / 2.0, bottom - h)
             })
         };
@@ -454,6 +467,7 @@ impl Editor {
         bars.push(zoom_bar(1.0));
         let z = self.placed_in(self.view_with(&bars)).0;
         bars[at] = zoom_bar(z);
+        self.stage.strips = self.strips(&bars);
         self.stage.bars = bars;
         self.over(env);
     }
@@ -463,7 +477,7 @@ impl Editor {
         let (scale, gap) = (self.stage.scale, GAP * self.k());
         let size = (self.stage.size.0 as f32, self.stage.size.1 as f32);
         if let Some(menu) = self.menu {
-            let mut c = Controls::new(self.stage.hover(self.stage.bars.len()), env.text_scale);
+            let mut c = Controls::new(self.stage.hover(self.stage.bars.len()), env.style);
             let rows: Vec<Node> = match menu {
                 Menu::More => {
                     let has = self.doc.is_some();
@@ -520,9 +534,9 @@ impl Editor {
                         .collect()
                 }
             };
-            let top = self.stage.bars[1].rect().bottom() + gap / 2.0;
-            let under = self.stage.bars.get(3).map_or(top, |b| b.rect().bottom() + gap / 2.0);
-            let node = panel(Node::column(rows));
+            let top = self.stage.bars[1].rect().bottom() + gap;
+            let under = self.stage.bars.get(3).map_or(top, |b| b.rect().bottom() + gap);
+            let node = panel(&env.style, Node::column(rows));
             let p = Placed::new(&env.gpu, c, &node, scale, |(w, _)| match menu {
                 Menu::More => (size.0 - w - gap, top),
                 Menu::Fonts(_) => ((size.0 - w) / 2.0, under),
@@ -530,7 +544,7 @@ impl Editor {
             self.stage.bars.push(p);
         }
         if self.asking {
-            let mut c = Controls::new(self.stage.hover(self.stage.bars.len()), env.text_scale);
+            let mut c = Controls::new(self.stage.hover(self.stage.bars.len()), env.style);
             let one = |c: &mut Controls<Do>, a: Do, key: &str, main: bool| {
                 let text = env.tr(key);
                 let look = Look {
@@ -546,6 +560,7 @@ impl Editor {
                 one(&mut c, Do::Stay, "cap-cancel", false),
             ];
             let node = panel(
+                &env.style,
                 Node::column(vec![
                     words(&env.tr("cap-ask"), Role::Fg, HINT * env.text_scale, 600),
                     group(row),
@@ -570,11 +585,7 @@ impl Editor {
         let (w, h) = (self.stage.size.0 as f32, self.stage.size.1 as f32);
         let k = self.k();
         let accent = env.palette.get(Role::Accent);
-        let mut items = vec![Item::Fill {
-            rect: Rect::new(0.0, 0.0, w, h),
-            color: env.palette.get(Role::Desk),
-            radius: 0.0,
-        }];
+        let mut items = self.stage.ground(env);
         let (z, at) = self.placed();
         if let Some(d) = &self.doc {
             let sheet = d.drawing.sheet();
@@ -639,11 +650,8 @@ impl Editor {
                 k,
             ));
         }
-        items.extend(self.stage.bars.iter().map(|b| b.item(&env.palette)));
-        if let Some(tip) = self.stage.tip().filter(|_| self.menu.is_none() && !self.asking) {
-            let v = self.view();
-            items.extend(crate::screen::label(env, &tip, |(tw, _)| ((w - tw) / 2.0, v.y), k));
-        }
+        let tips = self.menu.is_none() && !self.asking;
+        items.extend(self.stage.over(env, self.asking, tips));
         items
     }
 
@@ -729,7 +737,7 @@ impl Editor {
                 if self.asking {
                     return (Some(0), None);
                 }
-                if self.menu.take().is_none() {
+                if self.menu.take().is_none() && !self.stage.on_strip(p) {
                     self.press(env, p);
                 }
                 self.draw(env);
@@ -817,7 +825,7 @@ impl Editor {
     fn pointer(&self) -> Pointer {
         let m = msgloop::mouse_at();
         let p = self.stage.window.from_screen(m);
-        if self.stage.holds(p) || self.asking || self.menu.is_some() {
+        if self.stage.holds(p) || self.stage.on_strip(p) || self.asking || self.menu.is_some() {
             return Pointer::Arrow;
         }
         let Some(d) = &self.doc else { return Pointer::Arrow };

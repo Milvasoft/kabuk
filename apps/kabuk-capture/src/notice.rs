@@ -127,7 +127,7 @@ fn build(env: &Env, c: &mut Controls<Do>, title: &str, about: &About, preview: O
         ..Look::default()
     };
     if let Some((key, w, h)) = preview {
-        let picture = Node::picture(key, w, h);
+        let picture = Node::picture(key, w, h).rounded(env.style.button_radius());
         column.push(match about {
             About::Picture { .. } => c.area(Do::Edit, picture, env.tr("cap-edit")),
             _ => picture,
@@ -177,5 +177,5 @@ fn build(env: &Env, c: &mut Controls<Do>, title: &str, about: &About, preview: O
     }
     row.push(c.button(Do::Close, close));
     column.push(group(row));
-    panel(Node::column(column).gap(8.0))
+    panel(&env.style, Node::column(column).gap(8.0))
 }
