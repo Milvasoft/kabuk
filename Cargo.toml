@@ -17,6 +17,7 @@ kabuk-i18n = { path = "crates/kabuk-i18n" }
 kabuk-layout = { path = "crates/kabuk-layout" }
 kabuk-scenes = { path = "crates/kabuk-scenes" }
 kabuk-search = { path = "crates/kabuk-search" }
+kabuk-snip = { path = "crates/kabuk-snip" }
 kabuk-theme = { path = "crates/kabuk-theme" }
 kabuk-ui = { path = "crates/kabuk-ui" }
 kabuk-wallgen = { path = "crates/kabuk-wallgen" }
