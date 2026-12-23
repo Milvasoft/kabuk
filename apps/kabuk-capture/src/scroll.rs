@@ -99,7 +99,7 @@ impl Scroll {
         (self.area.x + self.area.w / 2, self.area.y + self.area.h / 2)
     }
 
-    fn draw(&mut self, env: &Env) {
+    pub fn draw(&mut self, env: &Env) {
         let rows = self.stitch.as_ref().map_or(0, Stitch::rows);
         let text = env.tr_args("cap-scrolling", &[("n", rows.into())]);
         self.popup.draw(env, |_| {

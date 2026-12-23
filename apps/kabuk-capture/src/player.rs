@@ -462,6 +462,13 @@ impl Player {
         self.stage.bars = bars;
     }
 
+    /// Takes the look and the language in use.
+    pub fn dress(&mut self, env: &Env) {
+        self.stage.dress(env);
+        self.stage.window.set_title(&title(env, &self.file));
+        self.draw(env);
+    }
+
     pub fn draw(&mut self, env: &Env) {
         self.bars(env);
         let place = self.place();

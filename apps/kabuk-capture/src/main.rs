@@ -26,10 +26,14 @@ mod toolbar;
 mod typing;
 mod ui;
 
-use kabuk_core::paths::Paths;
-use kabuk_win::msgloop::run_until;
+use std::path::Path;
 
-use crate::app::App;
+use kabuk_core::paths::Paths;
+use kabuk_win::handle::Waitable;
+use kabuk_win::msgloop::{run_until, Wake};
+use kabuk_win::watch::DirWatch;
+
+use crate::app::{App, News};
 use crate::env::Env;
 
 fn main() {
@@ -54,7 +58,6 @@ fn main() {
         .and_then(|p| kabuk_core::config::load_file(&p.config_file).ok())
         .map(|l| l.config)
         .unwrap_or_default();
-    let i18n = kabuk_win::system::i18n(Some(&config));
     let mut passed = Vec::new();
     for (name, value) in [("--config", &args.config), ("--state-dir", &args.state_dir)] {
         if let Some(v) = value {
@@ -64,13 +67,28 @@ fn main() {
     // The screen stands still from here on; the rest gets ready meanwhile.
     let still =
         matches!(args.task, args::Task::Capture { delay: 0, .. }).then(|| screen::Still::take(config.capture.hdr));
-    let started = Env::new(config, i18n, passed)
+    let file = paths.as_ref().map(|p| p.config_file.clone());
+    // Another look chosen meanwhile changes the windows that are open.
+    let mut watch = file.as_deref().and_then(Path::parent).and_then(|dir| {
+        DirWatch::new(dir)
+            .map_err(|e| tracing::warn!(error = %e, "settings not watched"))
+            .ok()
+    });
+    let started = Env::new(config, file, passed)
         .map_err(std::io::Error::other)
         .and_then(|env| App::start(env, paths.map(|p| p.state_dir), args.task, still));
     match started {
-        Ok(_app) => {
-            run_until(&[], None);
-        }
+        Ok(app) => loop {
+            let waits: Vec<&dyn Waitable> = watch.iter().map(|w| w as &dyn Waitable).collect();
+            if !matches!(run_until(&waits, None), Wake::Signalled(_)) {
+                break;
+            }
+            if let Some(Err(e)) = watch.as_ref().map(DirWatch::rearm) {
+                tracing::warn!(error = %e, "settings no longer watched");
+                watch = None;
+            }
+            app.borrow().post.send(News::Look);
+        },
         Err(e) => {
             tracing::error!(error = %e, "capture not started");
             std::process::exit(1);

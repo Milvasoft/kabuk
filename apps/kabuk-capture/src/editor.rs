@@ -208,11 +208,6 @@ impl Editor {
 
     /// Shows another picture in this window.
     pub fn load(&mut self, env: &Env, p: Rc<Picture>, file: Option<PathBuf>) {
-        let name = file.as_deref().and_then(Path::file_name);
-        self.stage.window.set_title(&match name {
-            Some(n) => format!("{} · {}", n.to_string_lossy(), env.tr("cap-title")),
-            None => env.tr("cap-title"),
-        });
         self.doc = Some(Doc {
             drawing: Drawing::on(p.w, p.h),
             canvas: Canvas::new(env.gpu.clone(), p),
@@ -225,6 +220,22 @@ impl Editor {
             file,
         });
         (self.zoom, self.menu, self.asking) = (None, None, false);
+        self.name(env);
+        self.draw(env);
+    }
+
+    fn name(&self, env: &Env) {
+        let file = self.doc.as_ref().and_then(|d| d.file.as_deref());
+        self.stage.window.set_title(&match file.and_then(Path::file_name) {
+            Some(n) => format!("{} · {}", n.to_string_lossy(), env.tr("cap-title")),
+            None => env.tr("cap-title"),
+        });
+    }
+
+    /// Takes the look and the language in use.
+    pub fn dress(&mut self, env: &Env) {
+        self.stage.dress(env);
+        self.name(env);
         self.draw(env);
     }
 
@@ -1328,14 +1339,11 @@ impl Editor {
                 return Some(false);
             }
         };
-        let name = file.file_name().unwrap_or_default().to_string_lossy();
-        self.stage
-            .window
-            .set_title(&format!("{name} · {}", env.tr("cap-title")));
         if let Some(d) = &mut self.doc {
             d.drawing.keep();
             d.file = Some(file);
         }
+        self.name(env);
         Some(true)
     }
 }

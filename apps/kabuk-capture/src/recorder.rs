@@ -263,6 +263,12 @@ impl Recorder {
         clock_text(s)
     }
 
+    /// Takes the look in use; the recording goes on.
+    pub fn dress(&mut self, env: &Env) {
+        self.draw_outline(env);
+        self.draw(env);
+    }
+
     pub fn draw(&mut self, env: &Env) {
         let size = DIGIT * env.text_scale;
         if let Some(d) = &mut self.digit {

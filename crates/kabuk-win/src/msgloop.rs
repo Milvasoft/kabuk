@@ -222,7 +222,6 @@ impl Window {
         dark: bool,
         handler: impl Fn(Msg) -> Option<isize> + 'static,
     ) -> std::io::Result<Window> {
-        use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
         use windows::Win32::UI::WindowsAndMessaging::{
             LoadIconW, SendMessageW, ICON_BIG, ICON_SMALL, WM_SETICON, WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
         };
@@ -235,17 +234,10 @@ impl Window {
             None,
             Handler::Reentrant(Box::new(handler)),
         )?;
-        let on = windows::core::BOOL::from(dark);
-        // SAFETY: attributes of our own window; the icon is resource 1 of this program,
+        w.set_dark(dark);
+        // SAFETY: our own window; the icon is resource 1 of this program,
         // shared and never destroyed.
         unsafe {
-            let size = std::mem::size_of_val(&on) as u32;
-            let _ = DwmSetWindowAttribute(
-                w.hwnd.raw(),
-                DWMWA_USE_IMMERSIVE_DARK_MODE,
-                (&raw const on).cast(),
-                size,
-            );
             if let Some(icon) = GetModuleHandleW(PCWSTR::null())
                 .ok()
                 .and_then(|m| LoadIconW(Some(m.into()), PCWSTR(std::ptr::without_provenance(1))).ok())
@@ -261,6 +253,21 @@ impl Window {
             }
         }
         Ok(w)
+    }
+
+    /// The title bar's mode.
+    pub fn set_dark(&self, dark: bool) {
+        use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
+        let on = windows::core::BOOL::from(dark);
+        // SAFETY: an attribute of our own window; the value outlives the call.
+        let _ = unsafe {
+            DwmSetWindowAttribute(
+                self.hwnd.raw(),
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                (&raw const on).cast(),
+                std::mem::size_of_val(&on) as u32,
+            )
+        };
     }
 
     pub fn set_title(&self, title: &str) {

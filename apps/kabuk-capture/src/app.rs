@@ -46,6 +46,7 @@ const TIMER_NOTICE: usize = 2;
 const TIMER_NEW: usize = 3;
 const TIMER_RECORD: usize = 4;
 const TIMER_SCROLL: usize = 5;
+const TIMER_LOOK: usize = 6;
 /// How long Windows takes to minimise our own window before a new capture.
 const SETTLE: Duration = Duration::from_millis(350);
 const SETTINGS_EXE: &str = "kabuk-settings.exe";
@@ -70,6 +71,8 @@ pub enum News {
     Made(u32, Work, bool),
     /// Another program did not take a file.
     NotOpened,
+    /// The settings, or Windows' mode or contrast, may have changed.
+    Look,
 }
 
 /// The way for other threads to tell it.
@@ -154,10 +157,22 @@ fn monitor_of(area: Area) -> Option<Monitor> {
     all.into_iter().nth(at)
 }
 
+/// Whether Windows tells that its mode or its contrast colours may have changed.
+fn tells_of_look(m: &Msg) -> bool {
+    matches!(m.id, msg::SETTINGCHANGE | msg::SYSCOLORCHANGE)
+}
+
 /// A window's handler that hands its messages to the program while it is not busy.
-fn handler(me: &Weak<RefCell<App>>, on: impl Fn(&mut App, Msg) -> Option<isize>) -> impl Fn(Msg) -> Option<isize> {
-    let me = me.clone();
+fn handler(
+    me: &Weak<RefCell<App>>,
+    post: &Post,
+    on: impl Fn(&mut App, Msg) -> Option<isize>,
+) -> impl Fn(Msg) -> Option<isize> {
+    let (me, post) = (me.clone(), post.clone());
     move |m| {
+        if tells_of_look(&m) {
+            post.send(News::Look);
+        }
         let app = me.upgrade()?;
         let mut app = app.try_borrow_mut().ok()?;
         let answer = on(&mut app, m);
@@ -215,6 +230,7 @@ impl App {
         *slot.borrow_mut() = Rc::downgrade(&app);
         {
             let mut a = app.borrow_mut();
+            a.expect_mode();
             match task {
                 Task::Capture { what, shape, delay } => a.capture(what, shape, delay),
                 Task::Open(file) => a.open(file),
@@ -250,6 +266,7 @@ impl App {
         match m.id {
             MSG_RETIRE => self.retired.clear(),
             MSG_NEWS => self.hear(),
+            msg::TIMER if m.wparam == TIMER_LOOK => self.follow_look(),
             msg::TIMER if m.wparam == TIMER_DELAY => self.count(),
             msg::TIMER if m.wparam == TIMER_RECORD => self.tick_recorder(),
             msg::TIMER if m.wparam == TIMER_SCROLL => self.tick_scroll(),
@@ -284,6 +301,7 @@ impl App {
                 None
             }),
             News::NotOpened => self.trouble("cap-not-opened"),
+            News::Look => self.follow_look(),
             News::Made(id, work, done) => self.with_player(id, |env, p| p.made(env, &work, done)),
             News::Read { editor, words, codes } => {
                 let words = match words {
@@ -311,6 +329,42 @@ impl App {
                 self.ask(ask);
             }
         }
+    }
+
+    /// In the mode that follows the time of day, wakes when it changes.
+    fn expect_mode(&self) {
+        match self.env.next_mode() {
+            Some(after) => self.hub.set_timer(TIMER_LOOK, after),
+            None => self.hub.kill_timer(TIMER_LOOK),
+        }
+    }
+
+    /// Everything that is open takes the look now in use.
+    fn follow_look(&mut self) {
+        let changed = self.env.refresh();
+        self.expect_mode();
+        if !changed {
+            return;
+        }
+        for e in &mut self.editors {
+            e.dress(&self.env);
+        }
+        for p in &mut self.players {
+            p.dress(&self.env);
+        }
+        if let Some(n) = &mut self.notice {
+            n.draw(&self.env);
+        }
+        if let Some(r) = &mut self.recorder {
+            r.dress(&self.env);
+        }
+        if let Some(s) = &mut self.scroll {
+            s.draw(&self.env);
+        }
+        if let Some(f) = &mut self.frozen {
+            f.draw(&self.env);
+        }
+        self.draw_delay();
     }
 
     /// Freezes the screen, `delay` seconds from now.
@@ -344,9 +398,9 @@ impl App {
             return;
         }
         let still = still.unwrap_or_else(|| Still::take(self.env.config.capture.hdr));
-        let me = self.me.clone();
+        let (me, post) = (self.me.clone(), self.post.clone());
         let opened = Frozen::open(&self.env, still, (what, shape), |i| {
-            handler(&me, move |app, m| app.on_frozen(i, m))
+            handler(&me, &post, move |app, m| app.on_frozen(i, m))
         });
         match opened {
             Ok(mut f) => {
@@ -457,12 +511,12 @@ impl App {
             area,
             monitor,
         };
-        let me = self.me.clone();
+        let (me, post) = (self.me.clone(), self.post.clone());
         let opened = Recorder::open(
             &self.env,
             (scene, (sounds, microphone), file),
-            handler(&me, |app, m| app.on_recorder(m)),
-            handler(&me, |app, m| app.on_outline(m)),
+            handler(&me, &post, |app, m| app.on_recorder(m)),
+            handler(&me, &post, |app, m| app.on_outline(m)),
         );
         match opened {
             Ok(r) => {
@@ -701,13 +755,13 @@ impl App {
     fn window(&mut self, picture: Option<(Rc<Picture>, Option<PathBuf>)>) {
         let Some(monitor) = monitor_here() else { return };
         self.next_id += 1;
-        let (id, me) = (self.next_id, self.me.clone());
+        let (id, me, post) = (self.next_id, self.me.clone(), self.post.clone());
         let opened = Editor::open(
             &self.env,
             id,
             &monitor,
             picture,
-            handler(&me, move |app, m| app.on_editor(id, m)),
+            handler(&me, &post, move |app, m| app.on_editor(id, m)),
         );
         match opened {
             Ok(e) => self.editors.push(e),
@@ -719,7 +773,7 @@ impl App {
     fn play(&mut self, file: PathBuf) {
         let Some(monitor) = monitor_here() else { return };
         self.next_id += 1;
-        let (id, me) = (self.next_id, self.me.clone());
+        let (id, me, post) = (self.next_id, self.me.clone(), self.post.clone());
         let kept = keep::is_kept(&file);
         let opened = Player::open(
             &self.env,
@@ -727,7 +781,7 @@ impl App {
             &monitor,
             (file, kept),
             self.film_tells(id),
-            handler(&me, move |app, m| app.on_player(id, m)),
+            handler(&me, &post, move |app, m| app.on_player(id, m)),
         );
         match opened {
             Ok(p) => self.players.push(p),
@@ -945,8 +999,13 @@ impl App {
     fn tell(&mut self, about: About) {
         self.close_notice();
         let Some(monitor) = monitor_here() else { return };
-        let me = self.me.clone();
-        match Notice::open(&self.env, &monitor, about, handler(&me, |app, m| app.on_notice(m))) {
+        let (me, post) = (self.me.clone(), self.post.clone());
+        match Notice::open(
+            &self.env,
+            &monitor,
+            about,
+            handler(&me, &post, |app, m| app.on_notice(m)),
+        ) {
             Ok(n) => {
                 self.notice = Some(n);
                 self.hub.set_timer(TIMER_NOTICE, notice::STAYS);
@@ -1004,13 +1063,13 @@ impl App {
     fn wait(&mut self, what: What, shape: Shape, left: u32) {
         let Some(monitor) = monitor_here() else { return };
         let r = monitor.rect;
-        let me = self.me.clone();
+        let (me, post) = (self.me.clone(), self.post.clone());
         let popup = Popup::open(
             &self.env,
             self.env.tr("cap-delay"),
             &monitor,
             move |(w, h)| ((r.left + r.right - w) / 2, (r.top + r.bottom - h) / 2),
-            handler(&me, |app, m| {
+            handler(&me, &post, |app, m| {
                 if m.id != msg::LBUTTONUP {
                     return None;
                 }

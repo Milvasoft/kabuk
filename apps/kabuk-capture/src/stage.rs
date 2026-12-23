@@ -71,9 +71,7 @@ impl<A: Clone + PartialEq> Stage<A> {
             h,
         };
         let window = Window::app_window(class, title, rect, env.dark, handler)?;
-        if env.frame.is_some() {
-            window.hwnd().set_frame_style(env.frame);
-        }
+        window.hwnd().set_frame_style(env.frame);
         let size = window.client_size();
         let surface = WindowSurface::new(
             &env.gpu,
@@ -94,6 +92,12 @@ impl<A: Clone + PartialEq> Stage<A> {
             size,
             scale,
         })
+    }
+
+    /// The title bar takes the look in use.
+    pub fn dress(&self, env: &Env) {
+        self.window.set_dark(env.dark);
+        self.window.hwnd().set_frame_style(env.frame);
     }
 
     pub fn hover(&self, bar: usize) -> Option<u32> {
