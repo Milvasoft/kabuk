@@ -229,8 +229,12 @@ pub enum Command {
     SetAccent(Option<(u8, u8, u8)>),
     /// The look's frame for other programs' windows (DECISIONS D30).
     SetFrame(kabuk_win::window::FrameStyle),
-    /// The monitors a full-screen program covers (SPEC §2.4); empty when none does.
-    GameMode(Vec<String>),
+    /// The monitors a full-screen program covers (SPEC §2.4), empty when none does, and
+    /// those of them with something to watch and no game (D114).
+    GameMode {
+        devices: Vec<String>,
+        watched: Vec<String>,
+    },
     /// `kabuk.toml` changed on disk.
     ConfigChanged,
     /// `--debug-hang-after-ms`: the thread stops answering for good, as a hung shell.
@@ -979,7 +983,7 @@ impl Wm {
                 self.apply(effects);
             }
             Command::SetLayout(name) => self.set_layout(name),
-            Command::GameMode(devices) => self.set_game_mode(devices),
+            Command::GameMode { devices, watched } => self.set_game_mode(devices, &watched),
             Command::WorkAreaComing { device, to } => self.work_area_coming(&device, to),
             Command::SetFrame(frame) => {
                 if self.frame != Some(frame) {
@@ -2596,17 +2600,17 @@ impl Wm {
     /// A full-screen program covers `devices` (SPEC §2.4): the mouse hook and the
     /// keyboard hook let everything pass while any does (D40), tiling pauses there when
     /// the setting says so, and the layout comes back as it was once they are free again.
-    fn set_game_mode(&mut self, devices: Vec<String>) {
+    fn set_game_mode(&mut self, devices: Vec<String>, watched: &[String]) {
         crate::grab::pause(&self.snapshot, !devices.is_empty());
         // The accent frame steps aside with the bar, whatever the tiling setting.
         self.full_screen = devices.iter().cloned().collect();
         self.update_border();
-        let covered: Vec<isize> = kabuk_win::shell::monitors()
+        let covered: Vec<(isize, bool)> = kabuk_win::shell::monitors()
             .into_iter()
             .filter(|m| devices.contains(&m.device))
-            .map(|m| m.handle)
+            .map(|m| (m.handle, watched.contains(&m.device)))
             .collect();
-        self.covered.clone_from(&covered);
+        self.covered = covered.iter().map(|m| m.0).collect();
         kabuk_win::keyhook::set_paused_on(covered);
         // Kabuk steps back for the game while it runs (D85): only now, once the hooks are
         // off; below normal, a game using every core could keep this thread waiting.

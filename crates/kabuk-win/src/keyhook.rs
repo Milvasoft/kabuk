@@ -11,7 +11,9 @@
 //! runs on a thread of its own that does nothing else (a slow hook makes every key on
 //! the machine wait); injected keys (the mask among them) pass untouched; while the
 //! window in front is on a monitor a full-screen program covers (game mode) every key
-//! passes, and on the other monitors the chords work as usual (SPEC §2.4).
+//! passes, and on the other monitors the chords work as usual (SPEC §2.4). Where that
+//! program is something to watch and no game, the chords bound to work in games stay
+//! Kabuk's: Windows keeps some of them (Win+Shift+S) from being registered (D114).
 //!
 //! Settings' shortcut recorder takes the keys with a [`Capture`]: a hook of its own,
 //! installed when the recorder waits (so it is the newest and sees keys before Kabuk's
@@ -50,6 +52,8 @@ struct Binding {
     id: i32,
     mods: Mods,
     vk: u16,
+    /// Kabuk's over a video too.
+    over_video: bool,
 }
 
 /// The chords bound, as a snapshot the hook reads on every key without copying it
@@ -57,8 +61,9 @@ struct Binding {
 static BINDINGS: RwLock<Option<Arc<[Binding]>>> = RwLock::new(None);
 static NEXT: AtomicU64 = AtomicU64::new(1);
 static PAUSED: AtomicBool = AtomicBool::new(false);
-/// The monitors (`HMONITOR` values) a full-screen program covers while [`PAUSED`].
-static PAUSED_ON: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+/// The monitors (`HMONITOR` values) a full-screen program covers while [`PAUSED`], each
+/// with whether that is something to watch and no game.
+static PAUSED_ON: Mutex<Vec<(isize, bool)>> = Mutex::new(Vec::new());
 static THREAD: OnceLock<Result<(), String>> = OnceLock::new();
 /// The hook thread's id, for telling it to take the hook off or put it back.
 static THREAD_ID: AtomicU32 = AtomicU32::new(0);
@@ -232,14 +237,21 @@ fn decide_volume(event: Event, state: &mut KeyState) -> Option<Option<VolumeKey>
     }
 }
 
-/// [`decide_as`] for Kabuk's own chords.
-fn decide(event: Event, mods: Mods, bindings: &[Binding], state: &mut KeyState) -> Outcome {
-    decide_as(event, mods, bindings, state, false)
+/// [`decide_as`] for Kabuk's own chords; over a `video` only for those that work there.
+fn decide(event: Event, mods: Mods, bindings: &[Binding], video: bool, state: &mut KeyState) -> Outcome {
+    decide_as(event, mods, |b| !video || b.over_video, bindings, state, false)
 }
 
 /// The decision for one event, pure: `mods` are the modifiers held as it happens; while
 /// `capturing`, every key Kabuk's chords can have is taken for the recorder.
-fn decide_as(event: Event, mods: Mods, bindings: &[Binding], state: &mut KeyState, capturing: bool) -> Outcome {
+fn decide_as(
+    event: Event,
+    mods: Mods,
+    works: impl Fn(&Binding) -> bool,
+    bindings: &[Binding],
+    state: &mut KeyState,
+    capturing: bool,
+) -> Outcome {
     match event {
         Event::Down(vk) if is_modifier(vk) => Outcome::Pass,
         Event::Down(vk) => {
@@ -253,7 +265,7 @@ fn decide_as(event: Event, mods: Mods, bindings: &[Binding], state: &mut KeyStat
                 state.used_alt |= mods.alt;
                 return Outcome::Captured(vk);
             }
-            match bindings.iter().find(|b| b.vk == vk && b.mods == mods) {
+            match bindings.iter().find(|b| b.vk == vk && b.mods == mods && works(b)) {
                 Some(b) => {
                     state.held.insert(vk);
                     state.used_win |= mods.win;
@@ -336,10 +348,29 @@ thread_local! {
     static STATE: std::cell::RefCell<KeyState> = std::cell::RefCell::new(KeyState::default());
 }
 
-/// Whether keys pass untouched: a full-screen program covers the monitor of the window
-/// in front (`None`: no window in front, as a game may be). Pure.
-fn paused_for(front: Option<isize>, paused_on: &[isize]) -> bool {
-    !paused_on.is_empty() && front.is_none_or(|m| paused_on.contains(&m))
+/// Whose the keys are now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Keys {
+    /// Every chord of Kabuk's is taken.
+    Kabuk,
+    /// Only those bound to work over a video.
+    Video,
+    /// None: a game's.
+    Game,
+}
+
+/// Whose keys they are: a full-screen program may cover the monitor of the window in
+/// front (`None`: no window in front, as a game may be). Pure.
+fn keys_of(front: Option<isize>, paused_on: &[(isize, bool)]) -> Keys {
+    let watched = match front {
+        Some(m) => paused_on.iter().find(|p| p.0 == m).map(|p| p.1),
+        None => (!paused_on.is_empty()).then(|| paused_on.iter().all(|p| p.1)),
+    };
+    match watched {
+        None => Keys::Kabuk,
+        Some(true) => Keys::Video,
+        Some(false) => Keys::Game,
+    }
 }
 
 /// The monitor of the window in front.
@@ -353,20 +384,21 @@ fn front_monitor() -> Option<isize> {
 
 /// Game mode, decided per key while the hook is on (the window in front may have just
 /// moved to a full-screen monitor, before the hook is taken off).
-fn paused_now() -> bool {
+fn keys_now() -> Keys {
     if !PAUSED.load(Ordering::Relaxed) {
-        return false;
+        return Keys::Kabuk;
     }
     let front = front_monitor();
-    PAUSED_ON.lock().is_ok_and(|p| paused_for(front, &p))
+    PAUSED_ON.lock().map_or(Keys::Kabuk, |p| keys_of(front, &p))
 }
 
 /// Takes the hook off while a full-screen program is in front, and puts it back once it
 /// is not (D85, found by the user: games stuttered). With the hook on, Windows waits for
 /// Kabuk's answer to every key the game gets; off, the game's keys never reach Kabuk.
-/// The emergency exit stays: it is a hotkey Windows holds, not this hook's.
+/// The emergency exit stays: it is a hotkey Windows holds, not this hook's. Over a video it
+/// stays on for the few chords that work there (D114).
 fn update_hook() {
-    let want = !paused_now();
+    let want = keys_now() != Keys::Game;
     let id = THREAD_ID.load(Ordering::Relaxed);
     if id == 0 {
         return;
@@ -408,7 +440,11 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
         // SAFETY: passes the event on with the arguments received.
         unsafe { CallNextHookEx(None, code, wparam, lparam) }
     };
-    if code < 0 || crate::msgloop::contain(false, paused_now) {
+    if code < 0 {
+        return pass();
+    }
+    let keys = crate::msgloop::contain(Keys::Kabuk, keys_now);
+    if keys == Keys::Game {
         return pass();
     }
     // SAFETY: for WH_KEYBOARD_LL, lparam points to the event's KBDLLHOOKSTRUCT.
@@ -432,7 +468,8 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
             let _ = unsafe { PostMessageW(Some(HWND(hwnd as *mut _)), message, WPARAM(0), LPARAM(0)) };
         }
     }
-    if let Some((hwnd, message)) = VOLUME_SINK.get() {
+    // Over a full-screen program they are Windows', a video's too.
+    if let Some((hwnd, message)) = VOLUME_SINK.get().filter(|_| keys == Keys::Kabuk) {
         let volume = crate::msgloop::contain(None, || STATE.with(|s| decide_volume(event, &mut s.borrow_mut())));
         if let Some(told) = volume {
             if let Some(key) = told {
@@ -445,7 +482,7 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
     let outcome = crate::msgloop::contain(Outcome::Pass, || {
         let bindings = bindings();
         let bound = bindings.as_deref().unwrap_or_default();
-        STATE.with(|s| decide(event, mods(), bound, &mut s.borrow_mut()))
+        STATE.with(|s| decide(event, mods(), bound, keys == Keys::Video, &mut s.borrow_mut()))
     });
     match outcome {
         Outcome::Pass => pass(),
@@ -501,7 +538,7 @@ unsafe extern "system" fn on_capture_key(code: i32, wparam: WPARAM, lparam: LPAR
     };
     let mods = mods_now();
     let outcome = crate::msgloop::contain(Outcome::Pass, || {
-        CAPTURE_STATE.with(|s| decide_as(event, mods, &[], &mut s.borrow_mut(), true))
+        CAPTURE_STATE.with(|s| decide_as(event, mods, |_| true, &[], &mut s.borrow_mut(), true))
     });
     match outcome {
         Outcome::Captured(vk) => {
@@ -654,6 +691,10 @@ pub struct Shortcut {
 
 impl Shortcut {
     pub fn bind(window: &MessageWindow, id: i32, chord: Chord) -> std::io::Result<Shortcut> {
+        Shortcut::bind_as(window, id, chord, false)
+    }
+
+    fn bind_as(window: &MessageWindow, id: i32, chord: Chord, over_video: bool) -> std::io::Result<Shortcut> {
         ensure_hook().map_err(std::io::Error::other)?;
         let token = NEXT.fetch_add(1, Ordering::Relaxed);
         let binding = Binding {
@@ -662,6 +703,7 @@ impl Shortcut {
             id,
             mods: chord.mods,
             vk: virtual_key(chord.key).0,
+            over_video,
         };
         change_bindings(|b| b.push(binding))?;
         Ok(Shortcut { token })
@@ -728,9 +770,10 @@ pub enum Bound {
 /// hook, which swallows the chord wherever it is on, and registered with Windows with the
 /// same id, which gets it while the hook lets every key pass over a full-screen program.
 /// The chord never reaches both, so it acts once. Windows' registration failing (another
-/// program has the chord) leaves the hook's alone.
+/// program has the chord, or Windows itself) leaves the hook's alone, which over a video
+/// still takes it (D114).
 pub fn bind_in_games(window: &MessageWindow, id: i32, chord: Chord) -> std::io::Result<Bound> {
-    match bind(window, id, chord)? {
+    match bind_as(window, id, chord, true)? {
         Bound::Hook(s) => match crate::msgloop::HotKey::register(window, id, chord) {
             Ok(h) => Ok(Bound::Both(s, h)),
             Err(e) => {
@@ -744,7 +787,11 @@ pub fn bind_in_games(window: &MessageWindow, id: i32, chord: Chord) -> std::io::
 
 /// Binds `chord` for `window` with the hook, falling back to `RegisterHotKey`.
 pub fn bind(window: &MessageWindow, id: i32, chord: Chord) -> std::io::Result<Bound> {
-    match Shortcut::bind(window, id, chord) {
+    bind_as(window, id, chord, false)
+}
+
+fn bind_as(window: &MessageWindow, id: i32, chord: Chord, over_video: bool) -> std::io::Result<Bound> {
+    match Shortcut::bind_as(window, id, chord, over_video) {
         Ok(s) => Ok(Bound::Hook(s)),
         Err(e) => {
             tracing::warn!(error = %e, "keyboard hook unavailable; shortcut registered with Windows");
@@ -756,8 +803,10 @@ pub fn bind(window: &MessageWindow, id: i32, chord: Chord) -> std::io::Result<Bo
 /// Lets every key pass while the window in front is on one of `monitors` (`HMONITOR`
 /// values of the monitors full-screen programs cover: game mode, DECISIONS D40), or,
 /// with none, takes the chords everywhere again. Found by the user: with a video full
-/// screen on one monitor, Win+arrow on the other did Windows' snapping instead.
-pub fn set_paused_on(monitors: Vec<isize>) {
+/// screen on one monitor, Win+arrow on the other did Windows' snapping instead. Each comes
+/// with whether its program is something to watch and no game: the chords of
+/// [`bind_in_games`] are still taken there.
+pub fn set_paused_on(monitors: Vec<(isize, bool)>) {
     let any = !monitors.is_empty();
     if let Ok(mut p) = PAUSED_ON.lock() {
         *p = monitors;
@@ -837,6 +886,7 @@ mod tests {
             id,
             mods,
             vk: virtual_key(key).0,
+            over_video: false,
         }
     }
 
@@ -845,20 +895,23 @@ mod tests {
         let h = virtual_key(Key::Letter('H')).0;
         let b = [binding(WIN, Key::Letter('H'), 4)];
         let mut s = KeyState::default();
-        assert_eq!(decide(Event::Down(VK_LWIN.0), NONE, &b, &mut s), Outcome::Pass);
-        assert_eq!(decide(Event::Down(h), WIN, &b, &mut s), Outcome::Swallow(Some((77, 4))));
+        assert_eq!(decide(Event::Down(VK_LWIN.0), NONE, &b, false, &mut s), Outcome::Pass);
         assert_eq!(
-            decide(Event::Down(h), WIN, &b, &mut s),
+            decide(Event::Down(h), WIN, &b, false, &mut s),
+            Outcome::Swallow(Some((77, 4)))
+        );
+        assert_eq!(
+            decide(Event::Down(h), WIN, &b, false, &mut s),
             Outcome::Swallow(None),
             "repeat"
         );
-        assert_eq!(decide(Event::Up(h), WIN, &b, &mut s), Outcome::Swallow(None));
+        assert_eq!(decide(Event::Up(h), WIN, &b, false, &mut s), Outcome::Swallow(None));
         // Start must not open: the Win key's release is masked once.
         assert_eq!(
-            decide(Event::Up(VK_LWIN.0), NONE, &b, &mut s),
+            decide(Event::Up(VK_LWIN.0), NONE, &b, false, &mut s),
             Outcome::Masked(VK_LWIN.0)
         );
-        assert_eq!(decide(Event::Up(VK_LWIN.0), NONE, &b, &mut s), Outcome::Pass);
+        assert_eq!(decide(Event::Up(VK_LWIN.0), NONE, &b, false, &mut s), Outcome::Pass);
     }
 
     #[test]
@@ -869,19 +922,23 @@ mod tests {
         let mut s = KeyState::default();
         let win_shift = Mods { shift: true, ..WIN };
         assert_eq!(
-            decide(Event::Down(h), win_shift, &b, &mut s),
+            decide(Event::Down(h), win_shift, &b, false, &mut s),
             Outcome::Pass,
             "extra modifier"
         );
-        assert_eq!(decide(Event::Down(h), NONE, &b, &mut s), Outcome::Pass, "plain typing");
         assert_eq!(
-            decide(Event::Down(e), WIN, &b, &mut s),
+            decide(Event::Down(h), NONE, &b, false, &mut s),
+            Outcome::Pass,
+            "plain typing"
+        );
+        assert_eq!(
+            decide(Event::Down(e), WIN, &b, false, &mut s),
             Outcome::Pass,
             "Windows' own Win+E"
         );
-        assert_eq!(decide(Event::Up(h), NONE, &b, &mut s), Outcome::Pass);
+        assert_eq!(decide(Event::Up(h), NONE, &b, false, &mut s), Outcome::Pass);
         // No chord of Kabuk's in this press: Start opens as usual.
-        assert_eq!(decide(Event::Up(VK_LWIN.0), NONE, &b, &mut s), Outcome::Pass);
+        assert_eq!(decide(Event::Up(VK_LWIN.0), NONE, &b, false, &mut s), Outcome::Pass);
     }
 
     #[test]
@@ -891,12 +948,12 @@ mod tests {
         let b = [binding(alt, Key::Space, 9)];
         let mut s = KeyState::default();
         assert_eq!(
-            decide(Event::Down(space), alt, &b, &mut s),
+            decide(Event::Down(space), alt, &b, false, &mut s),
             Outcome::Swallow(Some((77, 9)))
         );
-        assert_eq!(decide(Event::Up(space), alt, &b, &mut s), Outcome::Swallow(None));
+        assert_eq!(decide(Event::Up(space), alt, &b, false, &mut s), Outcome::Swallow(None));
         assert_eq!(
-            decide(Event::Up(VK_LMENU.0), NONE, &b, &mut s),
+            decide(Event::Up(VK_LMENU.0), NONE, &b, false, &mut s),
             Outcome::Masked(VK_LMENU.0)
         );
         assert!(!s.used_win);
@@ -1031,22 +1088,50 @@ mod tests {
         assert!(Arc::ptr_eq(&bindings().unwrap(), &bindings().unwrap()));
         drop(s);
         assert_eq!(count(), before);
-        set_paused_on(vec![7]);
+        set_paused_on(vec![(7, false)]);
         assert!(PAUSED.load(Ordering::Relaxed));
         set_paused_on(Vec::new());
-        assert!(!PAUSED.load(Ordering::Relaxed) && !paused_now());
+        assert!(!PAUSED.load(Ordering::Relaxed) && keys_now() == Keys::Kabuk);
     }
 
     /// Game mode lets keys pass only where the full-screen program is: the window in
     /// front on its monitor (or no window in front); on another monitor the chords work.
     #[test]
     fn keys_pass_only_while_the_front_window_is_on_a_full_screen_monitor() {
-        assert!(!paused_for(Some(1), &[]), "no full-screen program");
-        assert!(!paused_for(None, &[]));
-        assert!(paused_for(Some(1), &[1]), "in front on its monitor");
-        assert!(paused_for(Some(2), &[1, 2]));
-        assert!(!paused_for(Some(2), &[1]), "the other monitor works as usual");
-        assert!(paused_for(None, &[1]), "nothing in front: the game's");
+        const GAME: bool = false;
+        assert_eq!(keys_of(Some(1), &[]), Keys::Kabuk, "no full-screen program");
+        assert_eq!(keys_of(None, &[]), Keys::Kabuk);
+        assert_eq!(keys_of(Some(1), &[(1, GAME)]), Keys::Game, "in front on its monitor");
+        assert_eq!(keys_of(Some(2), &[(1, GAME), (2, GAME)]), Keys::Game);
+        assert_eq!(
+            keys_of(Some(2), &[(1, GAME)]),
+            Keys::Kabuk,
+            "the other monitor works as usual"
+        );
+        assert_eq!(keys_of(None, &[(1, GAME)]), Keys::Game, "nothing in front: the game's");
+    }
+
+    /// Found by the user: Win+Shift+S over a video opened Windows' Snipping Tool.
+    #[test]
+    fn over_a_video_only_the_chords_that_work_in_games_are_taken() {
+        const VIDEO: bool = true;
+        assert_eq!(keys_of(Some(1), &[(1, VIDEO)]), Keys::Video);
+        assert_eq!(keys_of(Some(2), &[(1, VIDEO), (2, false)]), Keys::Game);
+        assert_eq!(keys_of(None, &[(1, VIDEO)]), Keys::Video);
+        assert_eq!(
+            keys_of(None, &[(1, VIDEO), (2, false)]),
+            Keys::Game,
+            "it may be the game's"
+        );
+        let capture = Binding {
+            over_video: true,
+            ..binding(WIN, Key::Letter('S'), 1)
+        };
+        let bound = [capture, binding(WIN, Key::Letter('D'), 2)];
+        let press = |b: &Binding, video| decide(Event::Down(b.vk), WIN, &bound, video, &mut KeyState::default());
+        assert_eq!(press(&bound[0], true), Outcome::Swallow(Some((77, 1))));
+        assert_eq!(press(&bound[1], true), Outcome::Pass, "the video's");
+        assert_eq!(press(&bound[1], false), Outcome::Swallow(Some((77, 2))));
     }
 
     /// D85, found by the user (games stuttered): while a full-screen program is in front
@@ -1068,10 +1153,17 @@ mod tests {
         assert!(wait(true), "the hook is on to begin with");
         // The monitor in front (or, with no window in front, any: then it counts as the
         // game's) is full screen.
-        set_paused_on(vec![front_monitor().unwrap_or(1)]);
+        set_paused_on(vec![(front_monitor().unwrap_or(1), false)]);
         assert!(wait(false), "the hook stayed on over a full-screen program");
         set_paused_on(Vec::new());
         assert!(wait(true), "the hook did not come back");
+        // A video leaves it on (D114): off after a game, back for a video.
+        let front = front_monitor().unwrap_or(1);
+        set_paused_on(vec![(front, false)]);
+        assert!(wait(false), "off for the game");
+        set_paused_on(vec![(front, true)]);
+        assert!(wait(true), "on over a video");
+        set_paused_on(Vec::new());
     }
 
     /// The recorder takes the next chord, Win chords included, and its key's repeats
@@ -1081,7 +1173,7 @@ mod tests {
     fn the_recorder_takes_any_chord() {
         let mut s = KeyState::default();
         let r = virtual_key(Key::Letter('R')).0;
-        let cap = |e, m, s: &mut KeyState| decide_as(e, m, &[], s, true);
+        let cap = |e, m, s: &mut KeyState| decide_as(e, m, |_| true, &[], s, true);
         assert_eq!(cap(Event::Down(VK_LWIN.0), NONE, &mut s), Outcome::Pass);
         assert_eq!(cap(Event::Down(r), WIN, &mut s), Outcome::Captured(r));
         assert_eq!(cap(Event::Down(r), WIN, &mut s), Outcome::Swallow(None), "repeat");
@@ -1090,6 +1182,6 @@ mod tests {
         assert_eq!(cap(Event::Down(0xBC), NONE, &mut s), Outcome::Pass, "a comma");
         // Not capturing: the same chord unbound passes.
         let mut t = KeyState::default();
-        assert_eq!(decide(Event::Down(r), WIN, &[], &mut t), Outcome::Pass);
+        assert_eq!(decide(Event::Down(r), WIN, &[], false, &mut t), Outcome::Pass);
     }
 }

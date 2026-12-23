@@ -132,6 +132,56 @@ pub fn held_devices<'a>(
         .collect()
 }
 
+/// What browsers and the programs built on Chromium name their windows.
+const BROWSER_CLASSES: [&str; 2] = ["Chrome_WidgetWin_1", "MozillaWindowClass"];
+/// Video players and slide shows, by their program's file name.
+const SHOWS: [&str; 14] = [
+    "vlc.exe",
+    "mpv.exe",
+    "mpvnet.exe",
+    "mpc-hc.exe",
+    "mpc-hc64.exe",
+    "mpc-be.exe",
+    "mpc-be64.exe",
+    "potplayer.exe",
+    "potplayer64.exe",
+    "potplayermini.exe",
+    "potplayermini64.exe",
+    "wmplayer.exe",
+    "kodi.exe",
+    "powerpnt.exe",
+];
+/// Packaged ones, by what their app id begins with: Media Player, Movies & TV, Photos,
+/// Netflix, Prime Video.
+const SHOW_APPS: [&str; 5] = [
+    "Microsoft.ZuneMusic_",
+    "Microsoft.ZuneVideo_",
+    "Microsoft.Windows.Photos_",
+    "4DF9E0F8.Netflix_",
+    "AmazonVideo.PrimeVideo_",
+];
+
+/// Whether a full-screen window is something to watch (a video, a page, a slide show) and
+/// not a game: a few of Kabuk's shortcuts stay its own over it (DECISIONS D114). One not
+/// known is taken for a game, which must not wait for Kabuk on every key.
+pub fn is_watched(class: &str, exe: &str, app_id: Option<&str>) -> bool {
+    BROWSER_CLASSES.contains(&class)
+        || SHOWS.iter().any(|s| s.eq_ignore_ascii_case(exe))
+        || app_id.is_some_and(|id| SHOW_APPS.iter().any(|a| id.starts_with(a)))
+}
+
+/// Those of `devices` (the monitors in game mode) with something to watch and no game: by
+/// the window that holds the monitor, or, for one that is only held along with the others,
+/// by all that hold one.
+pub fn watched_devices(devices: &[String], held: &[Held], watched: impl Fn(u64) -> bool) -> Vec<String> {
+    let all = held.iter().all(|h| watched(h.game));
+    devices
+        .iter()
+        .filter(|d| held.iter().find(|h| h.device == **d).map_or(all, |h| watched(h.game)))
+        .cloned()
+        .collect()
+}
+
 /// Monitor `device`'s rectangle now: the one Windows gives for it among `live` (device,
 /// rectangle), else the one it had when its bar was made (`made`). A game in exclusive
 /// full screen changes the resolution, and the bar keeps the old size until it is made
@@ -468,5 +518,40 @@ mod tests {
         // The game at its own resolution is full screen on the monitor as it is now.
         assert!(is_fullscreen([now], rect_now("\\\\.\\DISPLAY1", live, made)));
         assert!(!is_fullscreen([now], made));
+    }
+
+    /// Found by the user: over a video in the browser the capture shortcut opened Windows'
+    /// Snipping Tool. A game stays a game, one Kabuk does not know too.
+    #[test]
+    fn a_video_is_watched_and_a_game_is_not() {
+        assert!(is_watched("Chrome_WidgetWin_1", "chrome.exe", None));
+        assert!(is_watched("MozillaWindowClass", "firefox.exe", None));
+        assert!(is_watched("Qt5QWindowIcon", "VLC.exe", None));
+        assert!(is_watched("screenClass", "POWERPNT.EXE", None));
+        let app = |id| is_watched("ApplicationFrameWindow", "ApplicationFrameHost.exe", id);
+        assert!(app(Some("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic")));
+        assert!(!app(Some("Microsoft.MinecraftUWP_8wekyb3d8bbwe!App")));
+        assert!(!app(None));
+        assert!(!is_watched("RiotWindowClass", "League of Legends.exe", None));
+        assert!(!is_watched("UnityWndClass", "Game.exe", None));
+        assert!(!is_watched("", "", None));
+    }
+
+    #[test]
+    fn a_monitor_with_a_game_is_not_a_watched_one() {
+        const VIDEO: u64 = 1;
+        const GAME: u64 = 2;
+        let holds = |device: &str, game| Held {
+            device: device.into(),
+            game,
+            away_since: None,
+        };
+        let both = ["M1".to_string(), "M2".to_string()];
+        let watched = |held: &[Held]| watched_devices(&both, held, |w| w == VIDEO);
+        assert_eq!(watched(&[holds("M1", VIDEO), holds("M2", GAME)]), ["M1"]);
+        // Held along with the other one.
+        assert_eq!(watched(&[holds("M1", VIDEO)]), both);
+        assert!(watched(&[holds("M1", GAME)]).is_empty());
+        assert!(watched_devices(&[], &[], |_| true).is_empty());
     }
 }

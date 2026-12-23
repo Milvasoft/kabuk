@@ -8,6 +8,9 @@ No open decisions.
 
 ## Decided and proposed
 
+### D114 · A full-screen video is not a game to the capture keys — Decided (2026-12-24)
+Found by the user: while a video was watched full screen, `Win+Shift+S` opened Windows' Snipping Tool. Game mode takes the keyboard hook off over every full-screen program (D85), and the way that works without it (D107) needs Windows to give the chord out, which it does not for its own. Now the window that holds a monitor in game mode is told apart: something to watch (a browser's or a Chromium program's window by its class, known video players, PowerPoint, and Media Player, Movies & TV, Photos, Netflix and Prime Video by their app id) or a game. Over something to watch the hook stays on and takes only the chords bound with `bind_in_games`; the volume keys and all others pass. Everything else of game mode is as before. A window not known counts as a game: a wrong guess that way costs a shortcut, the other way it makes every key of a game wait for Kabuk (D85). Over a game the capture keys Windows keeps are still Windows'; a chord of the user's own that is free in Windows works there. Rejected: leaving the hook on in games (stutter, and anti-cheat systems look for hooks); asking Windows whether a game runs (it says only "busy" for a borderless game and a video alike).
+
 ### D113 · Screen capture of Kabuk's own — Decided (2026-12-22)
 Asked for by the user: Kabuk's own screenshots and recordings, simple to use and with nothing missing that Windows' Snipping Tool has (the list is PLAN M24).
 - **Kabuk's own code on Windows' public interfaces:** Windows Graphics Capture for the picture (already used for the app grid), Media Foundation for MP4, WASAPI for the microphone and the system's sound, WIC for pictures and GIF, `Windows.Media.Ocr` for text. No code, model or picture of Snipping Tool's is taken; only the list of what it does.

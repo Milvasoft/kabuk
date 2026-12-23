@@ -860,6 +860,8 @@ struct Shared {
     notices: notify_host::NotifyState,
     /// The monitors in game mode (SPEC §2.4).
     game_devices: Vec<String>,
+    /// Those of them with something to watch and no game (D114).
+    watched_devices: Vec<String>,
     /// Started again by the watchdog after a stop: said at the end of the start.
     restarted: bool,
     /// Started while Kabuk ran, the running one giving way (PLAN M19 U20): said too.
@@ -874,6 +876,8 @@ struct Shared {
     figures: (bool, bool),
     /// The games holding their monitors in game mode (D87).
     held_games: Vec<kabuk_core::fullscreen::Held>,
+    /// The windows holding them that are something to watch and no game (D114).
+    watched: Vec<u64>,
     /// Tells of a held game going (D87).
     game_watch: Option<kabuk_win::events::GoneWatch>,
     /// The look's change came during a game: made once it is over (D87).
@@ -1215,6 +1219,7 @@ impl BarManager {
                 colors_turn: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
                 notices: notify_host::NotifyState::new(quiet),
                 game_devices: Vec::new(),
+                watched_devices: Vec::new(),
                 restarted: false,
                 took_over: false,
                 input_langs: None,
@@ -1222,6 +1227,7 @@ impl BarManager {
                 displays: None,
                 figures: (false, false),
                 held_games: Vec::new(),
+                watched: Vec::new(),
                 game_watch: None,
                 look_after_game: false,
                 last_game_check: std::time::Instant::now(),
@@ -1468,7 +1474,10 @@ impl BarManager {
             // already running when Kabuk starts): it learns of it now (D85, found by a
             // test: it never paused for it, and its keyboard hook stayed on).
             if !s.game_devices.is_empty() {
-                link.send(wm::Command::GameMode(s.game_devices.clone()));
+                link.send(wm::Command::GameMode {
+                    devices: s.game_devices.clone(),
+                    watched: s.watched_devices.clone(),
+                });
             }
             s.wm = Some(link);
             s.render_all(false);
@@ -2424,6 +2433,8 @@ impl Shared {
     fn step_aside_for_fullscreen(&mut self) {
         /// How many of the front windows the check logs.
         const FRONT_LOGGED: usize = 3;
+        /// The frame Windows puts round a packaged app.
+        const PACKAGED_FRAME: &str = "ApplicationFrameWindow";
         let g = self.config().game.clone();
         let me = std::process::id();
         let windows = kabuk_win::window::front_windows(me);
@@ -2497,13 +2508,24 @@ impl Shared {
                 .and_then(|p| kabuk_win::process::Process::query(p).ok())
                 .and_then(|p| p.image_name())
                 .unwrap_or_default();
-            tracing::info!(device = %device, hwnd = h.0, class = %h.class_name(), exe, rect = ?h.window_rect(), "full screen by window");
+            let class = h.class_name();
+            // Only a packaged app's own window says nothing of its program.
+            let app = (class == PACKAGED_FRAME)
+                .then(|| kabuk_win::shellitems::window_app_id(h))
+                .flatten();
+            let watched = kabuk_core::fullscreen::is_watched(&class, &exe, app.as_deref());
+            self.watched.retain(|w| w != game);
+            if watched {
+                self.watched.push(*game);
+            }
+            tracing::info!(device = %device, hwnd = h.0, class, exe, watched, rect = ?h.window_rect(), "full screen by window");
         }
         let games = |h: &[kabuk_core::fullscreen::Held]| h.iter().map(|g| g.game).collect::<Vec<_>>();
         if games(&held) != games(&self.held_games) {
             self.watch_games(&games(&held));
         }
         self.held_games = held;
+        self.watched.retain(|w| self.held_games.iter().any(|h| h.game == *w));
         self.kill(timer::GAME_LEAVE);
         if let Some(at) = kabuk_core::fullscreen::next_hold_check(&self.held_games, GAME_LEAVE_AFTER) {
             if let Some(c) = &self.control {
@@ -2545,12 +2567,15 @@ impl Shared {
             }
         }
         self.islands_aside(|device| g.hide_bar && devices.iter().any(|d| d == device));
-        if devices != self.game_devices {
+        let watched =
+            kabuk_core::fullscreen::watched_devices(&devices, &self.held_games, |w| self.watched.contains(&w));
+        if devices != self.game_devices || watched != self.watched_devices {
             let (was, now) = (!self.game_devices.is_empty(), !devices.is_empty());
-            tracing::info!(?devices, "game mode");
+            tracing::info!(?devices, ?watched, "game mode");
             self.game_devices = devices.clone();
+            self.watched_devices.clone_from(&watched);
             if let Some(link) = &self.wm {
-                link.send(wm::Command::GameMode(devices));
+                link.send(wm::Command::GameMode { devices, watched });
             }
             if was != now {
                 timed("notices_game_mode", || self.notices_game_mode(now));
