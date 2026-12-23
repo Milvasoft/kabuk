@@ -69,6 +69,19 @@ pub fn com_init_mta() {
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
 }
 
+/// Keeps the multi-threaded apartment for as long as the process runs. Otherwise it goes
+/// with the last worker thread, and the WinRT objects still in use elsewhere with it: the
+/// next call on one crashes.
+pub fn keep_mta() {
+    static KEPT: std::sync::Once = std::sync::Once::new();
+    KEPT.call_once(|| {
+        // SAFETY: a plain call; the cookie is let go on purpose, so it is never undone.
+        if let Err(e) = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() } {
+            tracing::warn!(error = %e, "multi-threaded apartment not kept");
+        }
+    });
+}
+
 /// Windows' app mode ("Choose your default app mode"): true for light. Read-only;
 /// defaults to dark when the value is missing.
 pub fn apps_use_light_theme() -> bool {

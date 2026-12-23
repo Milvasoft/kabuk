@@ -22,13 +22,14 @@ use webview2_com::{
 };
 use windows::core::{Interface, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{E_POINTER, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClientRect, GetMessageW, GetWindowLongPtrW, LoadCursorW,
-    LoadIconW, PostMessageW, PostQuitMessage, RegisterClassW, SetWindowLongPtrW, ShowWindow, TranslateMessage,
-    CW_USEDEFAULT, GWLP_USERDATA, IDC_ARROW, MSG, SW_SHOW, WINDOW_EX_STYLE, WM_APP, WM_DESTROY, WM_SIZE, WNDCLASSW,
-    WS_OVERLAPPEDWINDOW,
+    LoadIconW, PostMessageW, PostQuitMessage, RegisterClassW, SendMessageTimeoutW, SetWindowLongPtrW, ShowWindow,
+    TranslateMessage, CW_USEDEFAULT, GWLP_USERDATA, IDC_ARROW, MSG, SMTO_ABORTIFHUNG, SW_SHOW, WINDOW_EX_STYLE, WM_APP,
+    WM_COPYDATA, WM_DESTROY, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 
 use crate::window::Hwnd;
@@ -85,6 +86,46 @@ struct State {
 
 /// Tells the window that [`Poster`] has messages waiting.
 const WM_POST: u32 = WM_APP + 1;
+
+/// The `WM_COPYDATA` kind that asks an open settings window for one of its pages.
+const ASK_PAGE: usize = 0x6b62;
+/// How long asking may take, in milliseconds.
+const ASK_WAIT: u32 = 2000;
+/// The longest page name.
+const PAGE_NAME_MAX: usize = 32;
+
+/// Whether `name` can be a page's: small letters only. Any program can send the window a
+/// message, so nothing else of it reaches the page.
+pub fn is_page_name(name: &str) -> bool {
+    (1..=PAGE_NAME_MAX).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_lowercase())
+}
+
+/// Asks the settings window already open to show `page`.
+pub fn ask_page(window: Hwnd, page: &str) {
+    let data = COPYDATASTRUCT {
+        dwData: ASK_PAGE,
+        cbData: page.len() as u32,
+        lpData: page.as_ptr() as *mut _,
+    };
+    // SAFETY: `data` and `page` outlive the call, which waits no longer than `ASK_WAIT`.
+    unsafe {
+        SendMessageTimeoutW(
+            window.raw(),
+            WM_COPYDATA,
+            WPARAM(0),
+            LPARAM(&raw const data as isize),
+            SMTO_ABORTIFHUNG,
+            ASK_WAIT,
+            None,
+        )
+    };
+}
+
+/// What the page is told when `bytes` came with an [`ASK_PAGE`].
+fn asked(bytes: &[u8]) -> Option<String> {
+    let name = std::str::from_utf8(bytes).ok().filter(|n| is_page_name(n))?;
+    Some(format!(r#"{{"op":"open","page":"{name}"}}"#))
+}
 
 /// Sends messages to the page from any thread (work that runs on its own thread, such
 /// as creating a wallpaper): they are queued and the window's thread passes them on.
@@ -163,6 +204,26 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 }
             });
             LRESULT(0)
+        }
+        WM_COPYDATA if !state.is_null() => {
+            crate::msgloop::contain((), || {
+                // SAFETY: Windows hands over a COPYDATASTRUCT whose bytes it copied here,
+                // valid during the message.
+                let bytes = unsafe {
+                    let Some(d) = (lparam.0 as *const COPYDATASTRUCT).as_ref() else {
+                        return;
+                    };
+                    if d.dwData != ASK_PAGE || d.lpData.is_null() || d.cbData as usize > PAGE_NAME_MAX {
+                        return;
+                    }
+                    std::slice::from_raw_parts(d.lpData as *const u8, d.cbData as usize)
+                };
+                // SAFETY: see above; borrowed only for the call.
+                if let (Some(text), Ok(s)) = (asked(bytes), unsafe { &*state }.try_borrow()) {
+                    s.poster.post(text);
+                }
+            });
+            LRESULT(1)
         }
         WM_DESTROY => {
             // SAFETY: ends this thread's message loop.
@@ -415,7 +476,8 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     //! Edge cases: the pages and their files are the window's own; another site, a host
-    //! that only starts like it, plain http, a file, `about:blank` and a data URL are not.
+    //! that only starts like it, plain http, a file, `about:blank` and a data URL are not; a
+    //! page asked for by another program is a plain name or nothing.
     use super::*;
 
     #[test]
@@ -433,6 +495,21 @@ mod tests {
             "",
         ] {
             assert!(!is_own(uri), "{uri}");
+        }
+    }
+
+    #[test]
+    fn only_a_page_name_reaches_the_page() {
+        assert_eq!(asked(b"capture").as_deref(), Some(r#"{"op":"open","page":"capture"}"#));
+        for bytes in [
+            &b""[..],
+            b"a\"b",
+            b"Capture",
+            b"../x",
+            b"\xff",
+            &[b'a'; PAGE_NAME_MAX + 1],
+        ] {
+            assert_eq!(asked(bytes), None, "{bytes:?}");
         }
     }
 

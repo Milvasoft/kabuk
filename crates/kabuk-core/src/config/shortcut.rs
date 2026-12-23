@@ -102,6 +102,8 @@ pub enum Key {
     Right,
     Up,
     Down,
+    /// PrtSc, which takes the screen; the one key a chord may be without a modifier.
+    PrintScreen,
 }
 
 const NAMED_KEYS: &[(Key, &str, &[&str])] = &[
@@ -120,6 +122,7 @@ const NAMED_KEYS: &[(Key, &str, &[&str])] = &[
     (Key::Right, "Right", &[]),
     (Key::Up, "Up", &[]),
     (Key::Down, "Down", &[]),
+    (Key::PrintScreen, "PrtSc", &["PrintScreen", "PrtScn"]),
 ];
 
 impl Key {
@@ -186,6 +189,18 @@ pub const EMERGENCY_CHORD: Chord = Chord {
     },
     key: Key::End,
 };
+
+/// The chords Windows' own screen capture has (DECISIONS D113).
+const WINDOWS_CAPTURES: [&str; 4] = ["Win+Shift+S", "Win+Shift+R", "Win+Shift+T", "PrtSc"];
+
+/// The chords of a capture shortcut Kabuk takes: all of them, or with `take_over` off
+/// those that are not Windows' own.
+pub fn own_captures(list: &[String], take_over: bool) -> impl Iterator<Item = Chord> + '_ {
+    let windows = |c: &Chord| WINDOWS_CAPTURES.iter().any(|w| Chord::parse(w).as_ref() == Ok(c));
+    list.iter()
+        .filter_map(|t| Chord::parse(t).ok())
+        .filter(move |c| take_over || !windows(c))
+}
 
 /// Chords Windows keeps for itself (cannot be captured) or Kabuk reserves.
 const RESERVED: &[Chord] = &[
@@ -265,7 +280,7 @@ impl Chord {
         if RESERVED.contains(self) {
             return Err(ShortcutError::Reserved);
         }
-        if !self.mods.has_command_modifier() {
+        if !self.mods.has_command_modifier() && self.key != Key::PrintScreen {
             return Err(ShortcutError::NeedsCommandModifier);
         }
         if self.mods.ctrl && self.mods.alt && self.key.is_character() {
@@ -376,6 +391,14 @@ mod tests {
     }
 
     #[test]
+    fn windows_captures_are_left_to_it_unless_taken_over() {
+        let list = ["win+shift+s", "PrtSc", "Ctrl+PrtSc", "nothing"].map(String::from);
+        let own = |t| own_captures(&list, t).map(|c| c.to_string()).collect::<Vec<_>>();
+        assert_eq!(own(true), ["Win+Shift+S", "PrtSc", "Ctrl+PrtSc"]);
+        assert_eq!(own(false), ["Ctrl+PrtSc"]);
+    }
+
+    #[test]
     fn parses_modifiers_and_letter() {
         let c = chord("Alt+Shift+q");
         assert_eq!(c.mods, Mods::ALT_SHIFT);
@@ -458,6 +481,8 @@ mod tests {
             Err(ShortcutError::NeedsCommandModifier)
         );
         assert!(Chord::parse_bindable("Alt+Shift+Q").is_ok());
+        // PrtSc types nothing and does one thing: it is pressed alone.
+        assert_eq!(Chord::parse_bindable("PrintScreen").unwrap().to_string(), "PrtSc");
     }
 
     #[test]

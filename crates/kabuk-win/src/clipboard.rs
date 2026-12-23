@@ -1,18 +1,40 @@
-//! Putting text on the clipboard (the launcher's calculator result).
+//! Putting text on the clipboard (the launcher's calculator result), and pictures and
+//! files (screen capture, PLAN M24).
 
+use std::path::Path;
+
+use kabuk_snip::picture::Picture;
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
+use windows::Win32::Graphics::Gdi::{BITMAPV5HEADER, BI_BITFIELDS, LCS_GM_IMAGES};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
+    CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
-use windows::Win32::System::Ole::CF_UNICODETEXT;
+use windows::Win32::System::Ole::{CF_DIBV5, CF_HDROP, CF_UNICODETEXT};
 
 use crate::sync::io_error;
+
+/// `LCS_sRGB` ("sRGB" as a number): the picture's colours are sRGB's.
+const LCS_SRGB: u32 = 0x7352_4742;
 
 /// Closes the clipboard when dropped.
 struct Open;
 
 impl Open {
+    /// As [`Open::new`], tried again for a moment: another program (a clipboard history, a
+    /// remote desktop) often holds the clipboard for a few milliseconds.
+    fn patiently() -> std::io::Result<Open> {
+        const TRIES: u32 = 20;
+        const PAUSE: std::time::Duration = std::time::Duration::from_millis(10);
+        for _ in 1..TRIES {
+            if let Ok(open) = Open::new() {
+                return Ok(open);
+            }
+            std::thread::sleep(PAUSE);
+        }
+        Open::new()
+    }
+
     fn new() -> std::io::Result<Open> {
         // SAFETY: opens the clipboard for this thread without an owner window.
         unsafe { OpenClipboard(None) }.map_err(io_error)?;
@@ -47,6 +69,94 @@ pub fn set_text(text: &str) -> std::io::Result<()> {
         if let Err(e) = SetClipboardData(u32::from(CF_UNICODETEXT.0), Some(HANDLE(block.0))) {
             let _ = GlobalFree(Some(block));
             return Err(io_error(e));
+        }
+    }
+    Ok(())
+}
+
+/// Replaces the clipboard's contents with a picture, and its `file` where there is one
+/// (pasted into a folder or a mail, it is the file). `png` is the picture as a PNG file:
+/// programs that know it keep the see-through parts.
+pub fn set_picture(picture: &Picture, png: &[u8], file: Option<&Path>) -> std::io::Result<()> {
+    let png_format = png_format()?;
+    let mut blocks = vec![(png_format, png.to_vec()), (u32::from(CF_DIBV5.0), dib(picture))];
+    blocks.extend(file.map(|f| (u32::from(CF_HDROP.0), dropped(&[f]))));
+    set_blocks(&blocks)
+}
+
+/// Replaces the clipboard's contents with files, as Explorer's "Copy" does.
+pub fn set_files(files: &[&Path]) -> std::io::Result<()> {
+    set_blocks(&[(u32::from(CF_HDROP.0), dropped(files))])
+}
+
+/// The format programs exchange PNG pictures in.
+fn png_format() -> std::io::Result<u32> {
+    // SAFETY: registers (or finds) a format by its name.
+    match unsafe { RegisterClipboardFormatW(windows::core::w!("PNG")) } {
+        0 => Err(std::io::Error::last_os_error()),
+        format => Ok(format),
+    }
+}
+
+/// A picture as `CF_DIBV5` holds it: its header, then the rows, bottom first.
+fn dib(p: &Picture) -> Vec<u8> {
+    let size = std::mem::size_of::<BITMAPV5HEADER>();
+    let header = BITMAPV5HEADER {
+        bV5Size: size as u32,
+        bV5Width: p.w as i32,
+        bV5Height: p.h as i32,
+        bV5Planes: 1,
+        bV5BitCount: 32,
+        bV5Compression: BI_BITFIELDS,
+        bV5SizeImage: p.px.len() as u32,
+        bV5RedMask: 0x00ff_0000,
+        bV5GreenMask: 0x0000_ff00,
+        bV5BlueMask: 0x0000_00ff,
+        bV5AlphaMask: 0xff00_0000,
+        bV5CSType: LCS_SRGB,
+        bV5Intent: LCS_GM_IMAGES as u32,
+        ..Default::default()
+    };
+    // SAFETY: the header is plain data without padding, read as its bytes.
+    let head = unsafe { std::slice::from_raw_parts((&raw const header).cast::<u8>(), size) };
+    let mut out = Vec::with_capacity(size + p.px.len());
+    out.extend_from_slice(head);
+    (0..p.h).rev().for_each(|y| out.extend_from_slice(p.row(y)));
+    out
+}
+
+/// Files as `CF_HDROP` holds them: a header, then each name and its NUL, then one more.
+fn dropped(files: &[&Path]) -> Vec<u8> {
+    use std::os::windows::ffi::OsStrExt;
+    /// `DROPFILES`: where the names begin, a point, a flag, and whether they are wide.
+    const HEADER: u32 = 20;
+    let mut out: Vec<u8> = [HEADER, 0, 0, 0, 1].iter().flat_map(|v| v.to_le_bytes()).collect();
+    for f in files {
+        out.extend(f.as_os_str().encode_wide().chain([0]).flat_map(u16::to_le_bytes));
+    }
+    out.extend([0, 0]);
+    out
+}
+
+/// Replaces the clipboard's contents with these formats, best first.
+fn set_blocks(blocks: &[(u32, Vec<u8>)]) -> std::io::Result<()> {
+    let _open = Open::patiently()?;
+    // SAFETY: (whole block) as in `set_text`, for each block.
+    unsafe {
+        EmptyClipboard().map_err(io_error)?;
+        for (format, bytes) in blocks {
+            let block = GlobalAlloc(GMEM_MOVEABLE, bytes.len()).map_err(io_error)?;
+            let dst = GlobalLock(block) as *mut u8;
+            if dst.is_null() {
+                let _ = GlobalFree(Some(block));
+                return Err(std::io::Error::other("GlobalLock failed"));
+            }
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
+            let _ = GlobalUnlock(block);
+            if let Err(e) = SetClipboardData(*format, Some(HANDLE(block.0))) {
+                let _ = GlobalFree(Some(block));
+                return Err(io_error(e));
+            }
         }
     }
     Ok(())
@@ -145,6 +255,43 @@ mod tests {
         if let Some(b) = before {
             set_text(&b).unwrap();
         }
+    }
+
+    #[test]
+    fn a_picture_is_laid_out_as_windows_reads_it() {
+        let p = Picture::new(1, 2, vec![1, 2, 3, 255, 4, 5, 6, 0]).unwrap();
+        let d = dib(&p);
+        assert_eq!(d.len(), 124 + 8);
+        assert_eq!(d[..4], 124u32.to_le_bytes());
+        assert_eq!(d[124..], [4, 5, 6, 0, 1, 2, 3, 255], "the bottom row first");
+        let f = dropped(&[Path::new("a"), Path::new("ş")]);
+        assert_eq!(f[..4], 20u32.to_le_bytes());
+        assert_eq!(f[20..], [b'a', 0, 0, 0, 0x5f, 1, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_picture_goes_in_with_its_file() {
+        use windows::Win32::System::DataExchange::IsClipboardFormatAvailable;
+        use windows::Win32::System::Ole::{CF_BITMAP, CF_DIB};
+        let _turn = turn();
+        if holds_more_than_text() {
+            eprintln!("clipboard holds more than text; left alone");
+            return;
+        }
+        let before = text();
+        let p = Picture::new(1, 1, vec![1, 2, 3, 255]).unwrap();
+        set_picture(&p, b"png", Some(Path::new("C:/a.png"))).unwrap();
+        for format in [
+            png_format().unwrap(),
+            CF_DIBV5.0.into(),
+            CF_DIB.0.into(),
+            CF_BITMAP.0.into(),
+            CF_HDROP.0.into(),
+        ] {
+            // SAFETY: a plain query.
+            assert!(unsafe { IsClipboardFormatAvailable(format) }.is_ok(), "{format}");
+        }
+        set_text(before.as_deref().unwrap_or_default()).unwrap();
     }
 
     /// Security review KBK-CRT-03: text without a terminating NUL is read up to the end

@@ -213,6 +213,86 @@ impl Window {
         )
     }
 
+    /// An ordinary window with a title bar, drawn only through DirectComposition (the
+    /// screenshot editor). `dark` is its title bar's mode; the program's icon is its own.
+    pub fn app_window(
+        class: &str,
+        title: &str,
+        rect: PxRect,
+        dark: bool,
+        handler: impl Fn(Msg) -> Option<isize> + 'static,
+    ) -> std::io::Result<Window> {
+        use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            LoadIconW, SendMessageW, ICON_BIG, ICON_SMALL, WM_SETICON, WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
+        };
+        let w = create(
+            class,
+            title,
+            WS_EX_NOREDIRECTIONBITMAP,
+            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+            rect,
+            None,
+            Handler::Reentrant(Box::new(handler)),
+        )?;
+        let on = windows::core::BOOL::from(dark);
+        // SAFETY: attributes of our own window; the icon is resource 1 of this program,
+        // shared and never destroyed.
+        unsafe {
+            let size = std::mem::size_of_val(&on) as u32;
+            let _ = DwmSetWindowAttribute(
+                w.hwnd.raw(),
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                (&raw const on).cast(),
+                size,
+            );
+            if let Some(icon) = GetModuleHandleW(PCWSTR::null())
+                .ok()
+                .and_then(|m| LoadIconW(Some(m.into()), PCWSTR(std::ptr::without_provenance(1))).ok())
+            {
+                for kind in [ICON_BIG, ICON_SMALL] {
+                    SendMessageW(
+                        w.hwnd.raw(),
+                        WM_SETICON,
+                        Some(WPARAM(kind as usize)),
+                        Some(LPARAM(icon.0 as isize)),
+                    );
+                }
+            }
+        }
+        Ok(w)
+    }
+
+    pub fn set_title(&self, title: &str) {
+        use windows::Win32::UI::WindowsAndMessaging::SetWindowTextW;
+        // SAFETY: our own window; the text is copied.
+        let _ = unsafe { SetWindowTextW(self.hwnd.raw(), &HSTRING::from(title)) };
+    }
+
+    /// The window's inner size in physical pixels.
+    pub fn client_size(&self) -> (i32, i32) {
+        use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+        let mut r = windows::Win32::Foundation::RECT::default();
+        // SAFETY: our own window and a valid out structure.
+        let _ = unsafe { GetClientRect(self.hwnd.raw(), &mut r) };
+        (r.right, r.bottom)
+    }
+
+    /// `p` of the whole desktop, in this window's inside.
+    pub fn from_screen(&self, p: (i32, i32)) -> (i32, i32) {
+        let mut at = windows::Win32::Foundation::POINT { x: p.0, y: p.1 };
+        // SAFETY: our own window and a valid structure.
+        let _ = unsafe { windows::Win32::Graphics::Gdi::ScreenToClient(self.hwnd.raw(), &mut at) };
+        (at.x, at.y)
+    }
+
+    /// Leaves the window out of screenshots and recordings (the recording's own bar).
+    pub fn hide_from_captures(&self) -> bool {
+        use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE};
+        // SAFETY: our own window.
+        unsafe { SetWindowDisplayAffinity(self.hwnd.raw(), WDA_EXCLUDEFROMCAPTURE) }.is_ok()
+    }
+
     /// Shows the window and gives it the keyboard. Windows allows this while Kabuk is
     /// handling the user's input (a shortcut); otherwise the window shows without focus
     /// and this returns false.
@@ -576,6 +656,17 @@ pub mod vk {
     pub const SPACE: usize = k::VK_SPACE.0 as usize;
     pub const A: usize = b'A' as usize;
     pub const V: usize = b'V' as usize;
+    pub const ADD: usize = k::VK_ADD.0 as usize;
+    pub const SUBTRACT: usize = k::VK_SUBTRACT.0 as usize;
+    pub const PLUS: usize = k::VK_OEM_PLUS.0 as usize;
+    pub const MINUS: usize = k::VK_OEM_MINUS.0 as usize;
+    pub const SHIFT: usize = k::VK_SHIFT.0 as usize;
+    pub const CONTROL: usize = k::VK_CONTROL.0 as usize;
+
+    /// The key of a letter.
+    pub const fn letter(c: char) -> usize {
+        c.to_ascii_uppercase() as usize
+    }
 
     /// The digit of a digit key, on the top row or the number pad.
     pub fn digit(key: usize) -> Option<u32> {
@@ -614,6 +705,65 @@ pub fn show_text_cursor() {
         // SAFETY: as above; this thread's cursor.
         unsafe { SetCursor(Some(c)) };
     }
+}
+
+/// The pointers a drawing surface shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pointer {
+    Arrow,
+    Cross,
+    Move,
+    /// Edges pulled up and down, sideways, and along the two diagonals.
+    UpDown,
+    Sideways,
+    Falling,
+    Rising,
+    Hand,
+    Text,
+}
+
+/// Shows `pointer` until the mouse moves on, in answer to `WM_SETCURSOR`.
+pub fn show_pointer(pointer: Pointer) {
+    use windows::Win32::UI::WindowsAndMessaging as w;
+    let name = match pointer {
+        Pointer::Arrow => w::IDC_ARROW,
+        Pointer::Cross => w::IDC_CROSS,
+        Pointer::Move => w::IDC_SIZEALL,
+        Pointer::UpDown => w::IDC_SIZENS,
+        Pointer::Sideways => w::IDC_SIZEWE,
+        Pointer::Falling => w::IDC_SIZENWSE,
+        Pointer::Rising => w::IDC_SIZENESW,
+        Pointer::Hand => w::IDC_HAND,
+        Pointer::Text => w::IDC_IBEAM,
+    };
+    // SAFETY: a shared system cursor, never destroyed; this thread's cursor.
+    unsafe {
+        if let Ok(c) = w::LoadCursorW(None, name) {
+            w::SetCursor(Some(c));
+        }
+    }
+}
+
+/// Where the mouse is, in physical pixels of the whole desktop.
+pub fn mouse_at() -> (i32, i32) {
+    let mut p = windows::Win32::Foundation::POINT::default();
+    // SAFETY: a valid out structure.
+    let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut p) };
+    (p.x, p.y)
+}
+
+/// Puts the mouse at `p`, in physical pixels of the whole desktop.
+pub fn move_mouse(p: (i32, i32)) {
+    // SAFETY: plain values.
+    let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::SetCursorPos(p.0, p.1) };
+}
+
+/// Whether Alt was down when the message being handled was sent.
+pub fn alt_held() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_MENU};
+    // SAFETY: reads this thread's key state.
+    let state = unsafe { GetKeyState(i32::from(VK_MENU.0)) };
+    state < 0
 }
 
 /// Posts a message to a window of any process on this desktop.
@@ -779,6 +929,7 @@ pub fn key_of_virtual(vk: u16) -> Option<Key> {
         K::Right,
         K::Up,
         K::Down,
+        K::PrintScreen,
     ];
     let letters = (b'A'..=b'Z').map(|c| K::Letter(char::from(c)));
     let digits = (0..=9).map(K::Digit);
@@ -812,6 +963,7 @@ pub fn virtual_key(key: Key) -> VIRTUAL_KEY {
         Key::Right => VK_RIGHT,
         Key::Up => VK_UP,
         Key::Down => VK_DOWN,
+        Key::PrintScreen => VK_SNAPSHOT,
     }
 }
 
@@ -1079,6 +1231,11 @@ pub mod msg {
     pub const MBUTTONDOWN: u32 = w::WM_MBUTTONDOWN;
     pub const MBUTTONUP: u32 = w::WM_MBUTTONUP;
     pub const CHAR: u32 = w::WM_CHAR;
+    pub const KEYUP: u32 = w::WM_KEYUP;
+    pub const SIZE: u32 = w::WM_SIZE;
+    pub const CLOSE: u32 = w::WM_CLOSE;
+    pub const DROPFILES: u32 = w::WM_DROPFILES;
+    pub const GETMINMAXINFO: u32 = w::WM_GETMINMAXINFO;
     /// A context menu is asked for: a right click's, or the keyboard's (the menu key or
     /// Shift+F10, [`by_keyboard`]), which `DefWindowProc` makes of their key's release.
     pub const CONTEXTMENU: u32 = w::WM_CONTEXTMENU;

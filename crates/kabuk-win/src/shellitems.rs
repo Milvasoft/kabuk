@@ -44,6 +44,10 @@ pub enum Folder {
     RoamingAppData,
     /// The user's desktop (it may have been moved, e.g. into OneDrive).
     Desktop,
+    Pictures,
+    /// Where Windows' own screenshots go (inside Pictures, or moved).
+    Screenshots,
+    Videos,
 }
 
 /// Takes a shell-allocated string.
@@ -71,6 +75,9 @@ pub fn known_folder(f: Folder) -> Option<PathBuf> {
         Folder::LocalAppData => &FOLDERID_LocalAppData,
         Folder::RoamingAppData => &FOLDERID_RoamingAppData,
         Folder::Desktop => &windows::Win32::UI::Shell::FOLDERID_Desktop,
+        Folder::Pictures => &windows::Win32::UI::Shell::FOLDERID_Pictures,
+        Folder::Screenshots => &windows::Win32::UI::Shell::FOLDERID_Screenshots,
+        Folder::Videos => &windows::Win32::UI::Shell::FOLDERID_Videos,
     };
     known_folder_path(id)
 }
@@ -402,6 +409,11 @@ pub fn start(program: &str, args: &str, folder: Option<&str>, elevated: bool) ->
     } else {
         Err(std::io::Error::other(format!("ShellExecute failed ({})", r.0 as isize)))
     }
+}
+
+/// Shows `file` in its folder, selected, in Explorer.
+pub fn show_in_folder(file: &std::path::Path) -> std::io::Result<()> {
+    start("explorer.exe", &format!("/select,\"{}\"", file.display()), None, false)
 }
 
 /// Opens `file` with `program` (a recent file from an app's menu on the bar).

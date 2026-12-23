@@ -56,7 +56,7 @@ pub struct Output {
 }
 
 /// `PKEY_Device_FriendlyName` (Win32_Devices_FunctionDiscovery, not enabled here).
-const FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
+pub(crate) const FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
     fmtid: windows::core::GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0),
     pid: 14,
 };

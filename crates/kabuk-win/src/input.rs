@@ -11,8 +11,8 @@ use std::time::Duration;
 use kabuk_core::grab::{Button, Keys, Point};
 use windows::Win32::Foundation::{LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetDoubleClickTime, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
-    VIRTUAL_KEY, VK_CONTROL, VK_LMENU,
+    GetAsyncKeyState, GetDoubleClickTime, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT,
+    KEYEVENTF_KEYUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_LMENU,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetAncestor, GetSystemMetrics, SendMessageTimeoutW, SetWindowsHookExW, UnhookWindowsHookEx,
@@ -227,6 +227,31 @@ pub fn mask_alt() {
     if sent != inputs.len() as u32 {
         tracing::debug!(sent, "mask key not sent");
     }
+}
+
+/// Turns the mouse's wheel by `notches` where the mouse is; away from the user is up.
+pub fn turn_wheel(notches: i32) {
+    let input = INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                mouseData: (notches * crate::msgloop::msg::WHEEL_DELTA) as u32,
+                dwFlags: MOUSEEVENTF_WHEEL,
+                ..Default::default()
+            },
+        },
+    };
+    // SAFETY: a fully initialised mouse input and its size.
+    let sent = unsafe { SendInput(&[input], std::mem::size_of::<INPUT>() as i32) };
+    if sent == 0 {
+        tracing::debug!("wheel not turned");
+    }
+}
+
+/// Whether Esc is down, or was since this was asked last, whoever has the keyboard.
+pub fn escape_pressed() -> bool {
+    // SAFETY: a plain query.
+    (unsafe { GetAsyncKeyState(i32::from(VK_ESCAPE.0)) }) != 0
 }
 
 #[cfg(test)]

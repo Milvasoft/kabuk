@@ -656,10 +656,12 @@ version = "1.0.25"
 dependencies = [
  "kabuk-core",
  "kabuk-i18n",
+ "kabuk-snip",
  "tempfile",
  "tracing",
  "webview2-com",
  "windows",
+ "windows-collections",
  "windows-core",
  "windows-future",
  "windows-numerics",
