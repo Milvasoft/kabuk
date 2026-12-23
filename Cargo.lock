@@ -469,7 +469,7 @@ dependencies = [
 
 [[package]]
 name = "kabuk"
-version = "1.0.26"
+version = "1.0.27"
 dependencies = [
  "embed-manifest",
  "embed-resource",
@@ -490,7 +490,7 @@ dependencies = [
 
 [[package]]
 name = "kabuk-capture"
-version = "1.0.26"
+version = "1.0.27"
 dependencies = [
  "embed-manifest",
  "embed-resource",
@@ -505,7 +505,7 @@ dependencies = [
 
 [[package]]
 name = "kabuk-core"
-version = "1.0.26"
+version = "1.0.27"
 dependencies = [
  "insta",
  "kabuk-i18n",
@@ -527,7 +527,7 @@ dependencies = [
 
 [[package]]
 name = "kabuk-i18n"
-version = "1.0.26"
+version = "1.0.27"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
@@ -537,14 +537,14 @@ dependencies = [
 
 [[package]]
 name = "kabuk-layout"
-version = "1.0.26"
+version = "1.0.27"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "kabuk-saver"
-version = "1.0.26"
+version = "1.0.27"
 dependencies = [
  "embed-manifest",
  "embed-resource",
@@ -560,18 +560,18 @@ dependencies = [
 
 [[package]]
 name = "kabuk-scenes"
-version = "1.0.26"
+version = "1.0.27"
 
 [[package]]
 name = "kabuk-search"
-version = "1.0.26"
+version = "1.0.27"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "kabuk-settings"
-version = "1.0.26"
+version = "1.0.27"
 dependencies = [
  "embed-manifest",
  "embed-resource",
@@ -588,7 +588,7 @@ dependencies = [
 
 [[package]]
 name = "kabuk-setup"
-version = "1.0.26"
+version = "1.0.27"
 dependencies = [
  "embed-manifest",
  "embed-resource",
@@ -600,7 +600,7 @@ dependencies = [
 
 [[package]]
 name = "kabuk-snip"
-version = "1.0.26"
+version = "1.0.27"
 dependencies = [
  "proptest",
  "qrcode",
@@ -609,7 +609,7 @@ dependencies = [
 
 [[package]]
 name = "kabuk-testapp"
-version = "1.0.26"
+version = "1.0.27"
 dependencies = [
  "embed-manifest",
  "windows",
@@ -617,7 +617,7 @@ dependencies = [
 
 [[package]]
 name = "kabuk-theme"
-version = "1.0.26"
+version = "1.0.27"
 dependencies = [
  "proptest",
  "serde",
@@ -627,7 +627,7 @@ dependencies = [
 
 [[package]]
 name = "kabuk-ui"
-version = "1.0.26"
+version = "1.0.27"
 dependencies = [
  "kabuk-core",
  "kabuk-scenes",
@@ -642,7 +642,7 @@ dependencies = [
 
 [[package]]
 name = "kabuk-wallgen"
-version = "1.0.26"
+version = "1.0.27"
 dependencies = [
  "kabuk-core",
  "serde",
@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "kabuk-watchdog"
-version = "1.0.26"
+version = "1.0.27"
 dependencies = [
  "embed-manifest",
  "embed-resource",
@@ -667,7 +667,7 @@ dependencies = [
 
 [[package]]
 name = "kabuk-win"
-version = "1.0.26"
+version = "1.0.27"
 dependencies = [
  "kabuk-core",
  "kabuk-i18n",
