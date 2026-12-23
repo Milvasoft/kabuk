@@ -15,6 +15,7 @@
 | `kabuk-watchdog.exe` | Starts at sign-in, launches `kabuk.exe` and waits on its process handle, asking the bar's and the window manager's windows every 5 s whether they answer; a shell silent for 15 s, or for two minutes in its first minute and while it runs below normal priority for a game, is ended (DECISIONS D55, D104). On abnormal exit it restores from the state file (shows windows, brings back the taskbar, resets the work area), then restarts Kabuk (at most 3 times in 60 s; beyond that it stops and notifies the user). | Always; very small (a few hundred KB, ~1 MB RAM) |
 | `kabuk.exe` | Bar, window manager, launcher, notifications, OSD, idle dimming, IPC server. The `kabuk.exe msg …` subcommand is the IPC client (writes output via `AttachConsole(ATTACH_PARENT_PROCESS)`). `kabuk.exe --restore` is the emergency restore. | Always; one per desk: a shell or watchdog starting makes the one there give way (the emergency stop and restore of `--restore`), whatever its state directory, then takes over (`kabuk-win::takeover`, the desk's owner in a session-wide named block) |
 | `kabuk-settings.exe` | Settings app. Runs the settings screen from the design inside WebView2; writes `kabuk.toml`, uses IPC for live information. | Only while open (see DECISIONS D3) |
+| `kabuk-capture.exe` | Screenshots and recordings (§11d). Started by the shell for each capture. | Until its last window is closed; none while nothing is captured |
 
 Run at startup: only the watchdog, under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Not added without user consent.
 
@@ -30,12 +31,14 @@ kabuk/
     kabuk-i18n/              Fluent-based translation, date/number formats, Turkish case mapping
     kabuk-search/            launcher fuzzy matching and ranking, calculator
     kabuk-wallgen/           Create: provider clients, wallpaper format, validation pipeline
+    kabuk-snip/              screen capture's pure part: selection, marks, undo, stitching, text and codes, film timing, HDR tones
     kabuk-win/               safe Win32/WinRT wrappers (window, monitor, hook, appbar, DWM, audio, media, stats)
     kabuk-ui/                Direct2D/DirectWrite/DirectComposition rendering, small node tree, layout, animation, icons, fonts
   apps/
     kabuk/                   main application (bar, wm, launcher, notifications, ipc)
     kabuk-watchdog/
     kabuk-settings/          WebView2 shell + web/ (settings UI, derived from the design HTML)
+    kabuk-capture/           screenshots and recordings: overlay, editor, recorder, player
     kabuk-testapp/           test app that mimics problematic window behaviors (see §13)
   assets/
     fonts/                   OFL fonts (Geist, Geist Mono, IBM Plex Sans Condensed, IBM Plex Mono, Chakra Petch, JetBrains Mono, Manrope, Martian Mono, Figtree, Cantarell) and their licenses
@@ -46,7 +49,7 @@ kabuk/
   docs/
 ```
 
-`kabuk-layout`, `kabuk-theme`, `kabuk-i18n`, `kabuk-search` and `kabuk-core` contain no Windows dependencies.
+`kabuk-layout`, `kabuk-theme`, `kabuk-i18n`, `kabuk-search`, `kabuk-snip` and `kabuk-core` contain no Windows dependencies.
 
 ## 4. Threads
 
@@ -165,6 +168,16 @@ Only the colour layer exists (DECISIONS D42 says why the others were dropped).
 
 - **Recording:** every layer goes through the existing state-file record (as the cursors, the screen saver and the wallpaper do): the old value, or its absence, is written to `state.json` before Kabuk writes its own, and the restore path (exit, switch off, `--restore`, watchdog) writes it back. The value lists (which keys, which ProgIDs, which icon indexes) are pure data in `kabuk-core` with unit tests.
 - **Colours:** `kabuk-win::personalize` reads and writes the `Personalize`, `Accent` and `DWM` values and broadcasts `WM_SETTINGCHANGE` with `SendMessageTimeout` (principle 3). The accent palette Windows expects (`AccentPalette`, eight shades) is computed in `kabuk-theme` from the look's accent.
+
+## 11d. Screen capture
+
+DECISIONS D113; what it does is SPEC §2.11.
+
+- **A program of its own.** `kabuk-capture.exe picture|record|text|color [--shape …] [--delay s]` or `open [file]`, with the shell's `--config` and `--state-dir`. The shell starts it on a shortcut, from the launcher or on `kabuk msg capture`. The shell stays within its memory budget, and a codec that fails cannot take the desktop down.
+- **Freezing** (`kabuk-win::capture::Freeze`): each monitor is captured with Windows Graphics Capture on a thread and a Direct3D device of its own, before the program's own graphics are ready, so the screen stops as early as it can (about 0.6 s from the start of the process to the overlay on three monitors, measured in a release build). A first frame that does not come in 2 s is replaced by a plain copy of the desktop. The program keeps the multi-threaded COM apartment for its whole life (`system::keep_mta`): without it, the end of those threads unloads WinRT under the objects still in use.
+- **Overlay, editor, player** draw with `kabuk-ui`; the model behind them (`kabuk-snip`) knows no Windows. A window's handler can run again while a dialog is open, so handlers borrow the program only when it is free, and a window is let go outside its own handler.
+- **Recording** (`kabuk-win::record`): frames go from the capture to NV12 on the graphics card and to Media Foundation's sink writer without a copy to memory. The card encodes, except films with a side under 256 pixels, which some cards accept and then fail on, and wherever the card refuses: Windows' own encoder takes those. An area is grown to 48 pixels a side, the least H.264 takes. The sounds are mixed by the clock of the film, so a pause leaves no gap.
+- **Its popups** (recording bar, notice, countdown) keep themselves out of captures with `WDA_EXCLUDEFROMCAPTURE`.
 
 ## 12. Configuration, translation, IPC
 

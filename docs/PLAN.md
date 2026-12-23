@@ -585,3 +585,65 @@ Files dropped on the bar wait in a drawer there until they are dragged out to wh
 - [x] The row under the mouse comes forward. *`the_row_under_the_mouse_comes_forward`, `a_row_comes_forward_and_goes_back_from_where_it_is`.*
 - [ ] Ctrl+V puts the clipboard's picture or files in it. *`a_pasted_bitmap_becomes_an_opaque_png`, `files_are_pasted_as_they_are_dropped`; not yet seen working on the real desktop.*
 - [ ] The integration test `the_drawer_opens_with_the_files_it_held` passes. *Written, never run: the VM for integration tests was deleted on 2026-11-22.*
+
+## M24 · Screen capture `[~]`
+
+Screenshots and screen recordings of Kabuk's own, in place of Windows' Snipping Tool (DECISIONS D113). Asked for by the user: simple to use, and **not one thing that Snipping Tool does may be missing**, video included. The list below is that promise: it was made from Snipping Tool 11.2610.26.0 (its interface texts and published type metadata, and Microsoft's guides) and the release notes up to 11.2611.29.0. The milestone is done only when every line is ticked; a line that turns out impossible is reported to the user, not dropped.
+
+**Built in this order, each usable by itself:** (a) capture, clipboard, saving; (b) editor and quick markup; (c) recording, trim, GIF; (d) text, QR codes, colour, precise selection, scrolling; (e) sharing and hand-overs. Settings, both languages, keyboard and screen reader go with each part, not at the end.
+
+**Parity: taking a screenshot**
+- [x] Rectangle, window, full screen and freeform; the size in pixels shown while selecting; the selection moved and resized by its edges and corners. *`a_rectangle_is_taken_as_it_is_let_go`, `an_edge_or_corner_resizes_and_stops_at_its_opposite`, `windows_and_monitors_light_up_under_the_mouse`, `a_freeform_cut_keeps_only_what_is_inside`; each shape taken on this PC.*
+- [x] Scrolling screenshot (a page longer than the screen). *`a_scrolled_page_becomes_one_picture`, `a_header_and_a_footer_appear_once`, `a_programs_own_pace_is_learned`; a page of 4459 rows came out whole in about 3 s.*
+- [x] Delay: none, 3, 5 and 10 seconds. *`each_command_is_understood`; the countdown seen.*
+- [x] The area used last is offered first. *`what_is_written_is_read_again`, `a_marked_area_waits_and_can_be_changed`.*
+- [x] The capture bar: snip or record, area, delay, more tools (pinned and unpinned), close; Esc leaves. *`tools/settings-test.js` (pinning), `a_click_finds_its_action`; the bar and its further tools seen.*
+- [x] The whole selection by keyboard alone (arrows, Enter, Space). *`the_keyboard_can_do_it_alone`, `arrows_move_and_resize`; done on this PC.*
+- [ ] Every monitor, at its own scale; an HDR monitor's colours corrected (a switch). *`every_monitor_gives_a_picture_of_its_size`, `ordinary_colours_come_out_as_they_are_elsewhere`, `the_card_makes_the_colours_the_curve_makes`; three monitors captured. Not seen on an HDR monitor: none of this PC's shows HDR.*
+- [x] A protected or blocked screen is said to be so, not saved black in silence. *A window that forbids being captured was clicked: the notice says that the picture may be black.*
+- [x] An outline on each screenshot: on or off, colour, thickness, preview. *`an_outline_is_as_thick_as_asked`, `a_border_is_put_on_only_when_asked_for`, `a_capture_outline_has_a_colour_and_a_thickness`, `tools/settings-test.js` (preview).*
+
+**Parity: quick markup, on the screen before the capture**
+- [x] Pen, highlighter, eraser, shapes, emoji and text inside the selected area; then capture (Ctrl+Enter), copy, save, share, or discard. *`marks_crop_and_turn_come_out_as_shown`; drawn on an area and captured on this PC.*
+
+**Parity: editor**
+- [ ] Pen and highlighter with colour and thickness; eraser and "erase all"; touch writing; ruler. *`ink_takes_its_own_palette`, `the_eraser_takes_only_ink_it_crosses`, `undoing_everything_gives_the_first_sheet`, `ink_follows_the_ruler_and_the_ruler_moves`; seen. Writing by touch goes through Windows' mouse messages and was not tried: this PC has no touch screen.*
+- [x] Draw and hold: a line, arrow, circle or square drawn by hand becomes a neat one. *`a_line_held_still_becomes_the_shape_it_means`, `each_shape_is_known`, `anything_else_stays_as_drawn`.*
+- [x] Shapes: square, oval, line, arrow; fill, outline, opacity, thickness; moved, resized, rotated and deleted, by mouse and by keyboard. *`shapes_are_dragged_or_clicked_down_and_then_picked`, `a_turned_mark_is_resized_against_its_opposite_corner`, `the_keyboard_moves_sizes_turns_and_deletes`, `the_picked_shape_changes_with_its_colours`.*
+- [x] Emoji, moved, resized and rotated likewise. *`a_corner_can_keep_the_proportions`, `marks_stand_upright_on_a_turned_picture`; seen.*
+- [x] Text: font, size, colour, highlight, bold, italic, underline, horizontal and vertical alignment; its box moved, resized and rotated. *`text_is_typed_into_when_put_down_and_when_clicked`, `text_is_restyled_and_deleted`, `typing_goes_where_the_caret_is`, `what_is_typed_is_written_and_the_box_grows`; Turkish letters typed on this PC.*
+- [x] Blur regions with their strength; moved, resized, rotated, deleted. *`a_blur_leaves_no_detail_and_nothing_outside_it_changes`, `a_blur_leaves_the_rest_alone`; seen.*
+- [x] Select tool; undo and redo; crop; rotate left, right and by 180°. *`changes_are_undone_and_redone`, `the_topmost_mark_is_picked`, `crop_and_turn_change_only_what_is_shown`; turned and cropped on this PC.*
+- [x] Zoom in, out, best fit, 100 %. *`shown_and_picture_places_are_each_others_reverse`; seen.*
+- [ ] Opens image files (bmp, gif, ico, jpg, png, tiff, jxr and cameras' raw files where Windows has the codec); several windows or one (a switch). *`a_picture_comes_back_from_each_kind`, `what_is_no_picture_is_refused`, `a_file_reaches_an_open_window`. Cameras' raw files were not tried: none at hand.*
+- [x] Asks before unsaved changes are lost (a switch each for screenshots and recordings). *`tools/settings-test.js` (the switches); the question seen.*
+
+**Parity: text, codes, colour**
+- [x] Scan text in a screenshot: select, copy selected, copy all, copy as table; scanning by itself (a switch). *`words_are_selected_as_in_a_text`, `a_table_keeps_its_columns`, `what_is_dragged_over_is_copied`, `large_pictures_are_read_in_parts_that_overlap`; seen.*
+- [x] Redact selected text; quick redact of e-mail addresses and phone numbers, each on or off; undo one or all. *`private_text_is_found_with_its_words`, `dates_prices_and_years_are_no_phone_numbers`; seen.*
+- [x] Text extractor: text straight from the screen without a screenshot; copy by itself, remove line breaks, select all. *`line_breaks_are_taken_out`, `everything_or_nothing`; Turkish text read from the screen and copied.*
+- [x] QR codes: open or copy a link, send or copy an e-mail, call or copy a phone number, copy text. *`a_code_is_read_where_it_stands`, `codes_are_told_apart`, `addresses_are_known`.*
+- [x] Colour picker with a magnifier: HEX, RGB, HSL. *Snipping Tool has it on Copilot+ PCs only; Kabuk's works on every PC.* *`colours_are_written_in_each_format`, `a_free_line_and_a_colour`; a colour picked on this PC.*
+- [x] Precise selection ("Perfect screenshot", also while Ctrl is held): the area tightens to what is in it. *Copilot+ only there as well.* *`an_area_tightens_to_what_is_in_it`, `something_cut_by_the_edge_keeps_that_edge`; an area tightened on this PC.*
+
+**Parity: recording**
+- [x] Area or window (and full screen, which Snipping Tool lacks), a 3-2-1 countdown, then start, pause, resume, stop, discard and the time run; the recorded area is outlined. *`a_window_to_record_is_itself_until_it_is_resized`, `a_pause_is_not_counted`, `the_bar_keeps_out_of_the_area_when_it_can`, `a_recording_is_a_film_without_its_pause`; an area and a moving window recorded, ten recordings in a row discarded.*
+- [x] Microphone and system sound, each muted and unmuted while recording, each with a default in settings; which microphone, when there are several. *`sources_are_added_up_and_silence_fills_the_rest`, `wavering_packets_leave_no_gap_and_late_ones_no_echo`, `tools/settings-test.js`.*
+- [ ] MP4, saved by itself; the disk's free space looked at first; what was recorded is kept when the disk fills, a monitor or a sound device goes, or the length limit is reached, and the notice says which. *`a_recording_is_a_film_without_its_pause`, `windows_encodes_when_the_card_does_not`. A full disk, an unplugged monitor and a lost sound device are handled, each with its notice, but were not brought about.*
+- [x] Player with play, pause, volume and mute; trim with two handles. *`the_place_follows_the_mouse`, `handles_never_cross`, `a_recording_plays_and_becomes_a_shorter_one_and_a_gif`; played and trimmed on this PC.*
+- [x] GIF of up to 30 seconds, low (12 frames/s) or high (24 frames/s) quality, its size shown first; saved or copied. *`a_long_recording_gives_its_first_thirty_seconds`, `a_gif_is_as_long_as_what_it_shows`, `a_moving_gif_holds_what_changed_its_times_and_loop`; made on this PC.*
+
+**Parity: after the capture**
+- [x] On the clipboard at once; saved by itself to Pictures › Screenshots and Videos › Screen Recordings (a switch and a folder for each); edits copied by themselves (a switch for each). *`a_picture_goes_in_with_its_file`, `the_users_folder_wins`, `a_capture_never_takes_anothers_name`; seen.*
+- [x] The notice with a preview: mark up, share, open folder. *`a_small_copy_shows_the_picture`; seen.*
+- [x] Save as (PNG, JPG, GIF), copy, share through Windows' share sheet, print, open file, open folder. *`a_picture_comes_back_from_each_kind`; the share sheet and the print dialog opened with the picture on this PC (nothing was sent or printed).*
+- [ ] Edit in Paint, edit in Clipchamp, visual search with Bing, ask Copilot, Click to Do: each shown only where Windows has it. Visual search and Copilot send the picture out, so only on a click. *`schemes_and_programs_are_found`, `an_app_that_is_not_there_is_an_error`; Paint and Clipchamp opened with the capture. Bing, Copilot and Click to Do are shown but were not clicked: the first two send the picture out.*
+- [ ] Shortcuts: `Win+Shift+S` screenshot, `Win+Shift+R` recording, `Win+Shift+T` text extractor and PrtSc, taken over from Windows (a switch gives them back; "next tab of the group" gets another default), and those inside (Ctrl+N, C, S, Z, Y, E, G and the rest). *`keys_left_to_windows_are_not_shown`, `a_chord_fires_once_and_its_key_never_reaches_the_program`; the real shell took the keys, let them go when the switch was turned off and took them again when it was turned on, and opened each capture on its command. Not pressed by hand yet: Kabuk's keyboard hook lets keys sent by a program pass, so only a person at the keyboard can try them. Over a full-screen program the hook is off and Windows' Snipping Tool answers, because it registered the keys first.*
+- [x] Old ways in: "new screenshot" and those with a delay from the launcher. *`a_request_survives_its_message`.*
+
+**Done criteria**
+- [ ] Every parity line ticked with its test, tried side by side with Snipping Tool on this PC. *Open until the lines above are; the features were compared by the list, not yet with both programs side by side.*
+- [ ] A capture is on the clipboard without the user opening anything: shortcut, drag, done. *The drag and the clipboard tried; the shortcut waits for a hand on the keyboard.*
+- [x] Nothing runs while nothing is captured (idle CPU as before). *No capture program is left after a capture; the shell used 16 to 62 ms of CPU in 20 s, 1.0.24 without screen capture 16 ms.*
+- [x] Wired end to end: configuration, settings screen, both languages, live reload. *`tools/settings-test.js`; `capture.take_over` changed in the file while the shell ran.*
+- [x] The emergency exit takes a capture off the screen too. *`a_capture_over_the_monitors_is_closed`, `a_window_of_another_program_that_does_not_answer_is_left`; tried with `kabuk --restore`: gone in 0.06 s, a capture that did not answer ended in 0.45 s.*

@@ -50,9 +50,18 @@ A workspace covers all your monitors: Win+2 switches every screen to workspace 2
 | `Win+Tab` | Overview of every workspace |
 | `Win+Enter` | Drop-down terminal |
 | `Win+Shift+A` | Every app on a full-screen grid |
+| `Win+Shift+S` or `PrtSc` | Screenshot |
+| `Win+Shift+R` | Screen recording |
+| `Win+Shift+T` | Copy text off the screen |
 | `Win+F1` | The card with these keys |
 
-Windows' own Win+L, Win+E, Win+V, Win+Shift+S and Win+Space keep working. You can change any of the other keys in Settings › Shortcuts.
+Windows' own Win+L, Win+E, Win+V and Win+Space keep working. The three capture keys replace Snipping Tool's while Kabuk runs; a switch in Settings › Screen capture gives them back. You can change any of the other keys in Settings › Shortcuts.
+
+## Screenshots and recordings
+
+Press `Win+Shift+S`, drag, and the picture is on your clipboard and in your Screenshots folder. Hold Ctrl while dragging and the area tightens to what's inside it. You can draw on the screen before you take the picture, or open it in the editor afterwards: pen, shapes, text, blur, crop. Kabuk can also join a long page into one picture as it scrolls, read text and QR codes off the screen, pick a colour, and record an area, a window or a whole monitor with sound. Recordings can be trimmed and turned into GIFs.
+
+All of it happens on your PC. A picture only leaves it when you click share, a Bing search or Copilot.
 
 ## Twelve looks
 

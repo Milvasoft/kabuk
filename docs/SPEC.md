@@ -159,7 +159,7 @@ The windows on screen saved under a name and brought back later as they were, in
 
 ### 2.9 Settings application
 
-The 12 pages in the design, in the same order: Appearance, Wallpaper, Screen saver, Bar, Windows, Window rules, Game mode, Launcher, Shortcuts, Language & region, OLED care, About. Every change applies without a restart. A search field above the pages (PLAN M19 U20) finds a setting by its label, its hint or its page in the language in use and opens its page at it, marked and focused; Enter opens the first found, Esc empties the field. Details are on the design page; page contents:
+The 12 pages in the design, in the same order (Screen capture, §2.11, comes after Launcher): Appearance, Wallpaper, Screen saver, Bar, Windows, Window rules, Game mode, Launcher, Shortcuts, Language & region, OLED care, About. Every change applies without a restart. A search field above the pages (PLAN M19 U20) finds a setting by its label, its hint or its page in the language in use and opens its page at it, marked and focused; Enter opens the first found, Esc empties the field. Details are on the design page; page contents:
 
 - **Appearance:** theme (12 cards with mini previews), accent colour (the theme's own colour + 7 colours: Ice blue `#8fd3ff`, Milva yellow `#fbc419`, Mint `#7fe0b5`, Coral `#ff8f6b`, Lilac `#b9a7ff`, Pink `#ff7eb6`, Off-white `#ecebe7`, or any colour from a picker), mode (Dark, Light, Follow Windows, By time of day: light 07:00-19:00), text size (Small, Normal, Large), mouse cursors (the user's own; Kabuk's set in the theme's style and colour; or Kabuk's set in a style picked apart from the theme: Round, Slim, Circuit, Bold, Block, Cartoon, Comic, in Light, Dark or the accent colour, each card previewed; with Kabuk's sets a size, Normal, Large or Very large, which is Windows' own pointer size; requested and 2026-10-14, not on the design page, see DECISIONS D20 and D41). An OLED warning in light mode; if the accent colour was adapted for readability, it states which shade is used. The chosen cursors apply to the whole system while Kabuk runs; the user's previous cursors and pointer size are recorded first and come back when Kabuk exits or crashes. System theme: a switch per layer of §2.10, the icon layer with its set previewed for the theme in use, the Explorer layer with "On in game mode too" and, on a Windows version it was not tried on, "Try anyway" (drawn on the design page on 2026-10-14, waiting for a decision). A theme file exports these looks' settings to share and imports one (DECISIONS D64).
 - **Wallpaper:** §2.8.
@@ -170,6 +170,7 @@ The 12 pages in the design, in the same order: Appearance, Wallpaper, Screen sav
 - **Window rules:** §2.3: the default rules on or off; a rule's every match and action set in an editor, a rule edited in place, a wrong value said under its field.
 - **Game mode:** §2.4, anti-cheat note.
 - **Launcher:** shortcut, search sources, indexed folders.
+- **Screen capture** (§2.11, DECISIONS D113): whether Kabuk takes Windows' capture keys, the three shortcuts, where screenshots and recordings are saved and whether they are, what is copied by itself, asking before unsaved changes are lost, one window or several, the outline with a preview, HDR colours, reading text by itself, what quick redact hides, the text extractor's habits, a recording's sound and pointer, and the tools pinned to the capture bar.
 - **Shortcuts:** list of all shortcuts, each one changeable.
 - **Language & region:** language (System language, Türkçe, English), time format (24/12), date and decimal separator preview.
 - **OLED care:** bar shift, a still picture's drift and its step (1-120 min, §2.8), idle dimming, dimming delay (30 s, 1 min, 2 min, Custom: number + s/min, an integer between 10 s and 60 min; error message for an out-of-range value; the row is disabled while dimming is off).
@@ -188,6 +189,20 @@ Programs of their own that extend Kabuk, never code loaded into it. Settings ›
 - File Explorer keeps Windows' own look, which still follows dark and light through the colour layer. Windows 11 offers no safe way to go further (DECISIONS D42).
 
 Everything a layer changes is recorded first and comes back when the layer is turned off, when Kabuk exits or crashes, and with `kabuk --restore`.
+
+### 2.11 Screen capture (DECISIONS D113)
+
+Kabuk's own screenshots and recordings, in place of Windows' Snipping Tool: simple to use, and with everything Snipping Tool does (the list, line by line, is PLAN M24). `Win+Shift+S` or PrtSc, a drag, and the picture is on the clipboard and in Pictures › Screenshots; nothing else has to be opened or pressed.
+
+- **The screen stands still** on every monitor while something is chosen. The capture bar is at the top of the monitor the mouse is on: picture or recording; the shape (rectangle, window, full screen, every monitor, freeform); markup on the screen; a delay of 3, 5 or 10 seconds; text; colour; a scrolling capture. The last ones are behind a "more" button unless pinned. Everything works by keyboard alone (arrows, Shift to resize, Enter); Esc leaves.
+- **Ctrl held during the drag** ("perfect screenshot") tightens the area to what is in it.
+- **A notice with a preview** follows; a click opens the picture in the editor. Its buttons share the picture or show its folder.
+- **The editor:** pen, highlighter, eraser, shapes, emoji, text, blur, a ruler, crop and turning, undo and redo; a shape drawn by hand and held becomes a neat one. It reads text and codes in the picture, copies them (as a table too), and hides e-mail addresses and phone numbers. Saves as PNG, JPG or GIF, prints, shares, and hands over to Paint, Bing or Copilot where Windows has them.
+- **Recording:** an area, a window or a monitor, after a 3-2-1; pause, stop, discard, the microphone and the system's sound each on or off meanwhile. MP4 in Videos › Screen Recordings; the player trims it and makes a GIF of up to 30 seconds.
+- **The text extractor** (`Win+Shift+T`) reads text off the screen without a screenshot; the colour picker gives HEX, RGB or HSL under a magnifier.
+- **What cannot be captured is said**, not saved black: a program that keeps itself out of captures, a disk without room, a recording that ended by itself and why.
+- **Nothing leaves the PC** unless the user clicks a search, Copilot or share. Nothing of it runs while nothing is captured.
+- `[capture] take_over = false` gives Windows its keys back; the capture stays in the launcher and in `kabuk msg capture`.
 
 ## 3. Looks
 
@@ -236,7 +251,7 @@ Default look: Rıhtım (`DECISIONS.md` D2).
 
 ## 6. Shortcuts
 
-Defaults are on the Win key (decided on 2026-10-14, DECISIONS D40: Alt chords clashed with programs' own, and a chord another program had registered never reached Kabuk). Kabuk reads them with a low-level keyboard hook before Windows and other programs. Win+L (lock) and Ctrl+Alt+Del cannot be captured; Windows' Win chords that people use (Win+E, Win+V, Win+Shift+S) and the input-language switch (Win+Space) are left alone; the Win chords below lose their Windows meaning while Kabuk runs.
+Defaults are on the Win key (decided on 2026-10-14, DECISIONS D40: Alt chords clashed with programs' own, and a chord another program had registered never reached Kabuk). Kabuk reads them with a low-level keyboard hook before Windows and other programs. Win+L (lock) and Ctrl+Alt+Del cannot be captured; Windows' Win chords that people use (Win+E, Win+V) and the input-language switch (Win+Space) are left alone; Win+Shift+S, Win+Shift+R, Win+Shift+T and PrtSc open Kabuk's screen capture, and a switch gives them back to Windows (§2.11); the Win chords below lose their Windows meaning while Kabuk runs.
 
 | Action | Default |
 | --- | --- |
@@ -253,7 +268,10 @@ Defaults are on the Win key (decided on 2026-10-14, DECISIONS D40: Alt chords cl
 | Show / hide the hidden workspace (scratchpad) | `Win+Z` |
 | Send window to the hidden workspace | `Win+Shift+Z` |
 | Make a tabbed group / break it up | `Win+T` |
-| Next tab of the group | `Win+Shift+T` |
+| Next tab of the group | `Win+Shift+Tab` |
+| Screenshot (§2.11) | `Win+Shift+S`, `PrtSc` |
+| Screen recording; pressed again, it ends | `Win+Shift+R` |
+| Text from the screen | `Win+Shift+T` |
 | Overview of every workspace | `Win+Tab` |
 | Start the screen saver now (the displays turn off when no saver is chosen) | `Win+Shift+L` |
 | Every app on a grid (§2.5b) | `Win+Shift+A` |
