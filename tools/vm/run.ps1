@@ -75,7 +75,7 @@ $job = 'job-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
 $stage = Join-Path $env:TEMP "kabuk-vm-$job"
 $payload = Join-Path $stage 'payload'
 $debug = Join-Path $root 'target\debug'
-$files = @('kabuk.exe', 'kabuk-watchdog.exe', 'kabuk-saver.exe', 'kabuk-testapp.exe', 'kabuk-settings.exe', 'WebView2Loader.dll') |
+$files = @('kabuk.exe', 'kabuk-watchdog.exe', 'kabuk-saver.exe', 'kabuk-capture.exe', 'kabuk-testapp.exe', 'kabuk-settings.exe', 'WebView2Loader.dll') |
     ForEach-Object { Join-Path $debug $_ }
 $files += $tests
 $runtime = Join-Path $env:SystemRoot 'System32\vcruntime140.dll'

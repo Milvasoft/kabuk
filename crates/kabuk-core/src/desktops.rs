@@ -17,8 +17,8 @@ pub const WAIT: Duration = Duration::from_secs(30);
 /// the one process it already has, so only the order tells them apart.
 pub const PATIENCE: Duration = Duration::from_secs(6);
 
-/// Kabuk's own programs: its settings window is never part of a set.
-const OWN_PROGRAMS: [&str; 2] = ["kabuk.exe", "kabuk-settings.exe"];
+/// Kabuk's own programs: their windows are never part of a set.
+const OWN_PROGRAMS: [&str; 3] = ["kabuk.exe", "kabuk-settings.exe", "kabuk-capture.exe"];
 const EXPLORER: &str = "explorer.exe";
 /// Programs built on Chromium, which all read the same switches.
 const CHROMIUM: [&str; 6] = [

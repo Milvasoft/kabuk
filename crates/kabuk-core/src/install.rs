@@ -8,11 +8,12 @@
 use std::path::{Path, PathBuf};
 
 /// The programs that make up Kabuk, side by side in one folder.
-pub const PROGRAMS: [&str; 4] = [
+pub const PROGRAMS: [&str; 5] = [
     "kabuk.exe",
     "kabuk-watchdog.exe",
     "kabuk-settings.exe",
     "kabuk-saver.exe",
+    "kabuk-capture.exe",
 ];
 /// What starts Kabuk (the watchdog starts the shell and brings it back after a crash).
 pub const START: &str = "kabuk-watchdog.exe";

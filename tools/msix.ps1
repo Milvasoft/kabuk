@@ -13,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-$programs = @('kabuk.exe', 'kabuk-watchdog.exe', 'kabuk-settings.exe', 'kabuk-saver.exe')
+$programs = @('kabuk.exe', 'kabuk-watchdog.exe', 'kabuk-settings.exe', 'kabuk-saver.exe', 'kabuk-capture.exe')
 # The package's texts: the name in the manifest and the locales' key for it.
 $texts = [ordered]@{ AppName = 'setup-title'; AppDescription = 'store-description'; SettingsName = 'setup-shortcut-settings' }
 $languages = [ordered]@{ 'en-US' = 'en'; 'tr-TR' = 'tr' }
@@ -31,7 +31,7 @@ if (-not $sdk) { throw 'The Windows SDK (makeappx.exe) was not found.' }
 $makeappx = Join-Path $sdk.FullName 'x64\makeappx.exe'
 $makepri = Join-Path $sdk.FullName 'x64\makepri.exe'
 
-cargo build --release -p kabuk -p kabuk-watchdog -p kabuk-settings -p kabuk-saver
+cargo build --release -p kabuk -p kabuk-watchdog -p kabuk-settings -p kabuk-saver -p kabuk-capture
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $work = Join-Path $root 'target\msix'

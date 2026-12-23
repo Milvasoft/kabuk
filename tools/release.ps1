@@ -1,5 +1,5 @@
 # Builds a release of Kabuk (docs/PLAN.md M14): every check first, then the release
-# build, then a zip holding the four programs, the README and the licence, ready to be
+# build, then a zip holding the five programs, the README and the licence, ready to be
 # unpacked anywhere and installed with `kabuk.exe --install`.
 #
 #   powershell -ExecutionPolicy Bypass -File tools/release.ps1              # checks, build, zip
@@ -15,7 +15,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-$programs = @('kabuk.exe', 'kabuk-watchdog.exe', 'kabuk-settings.exe', 'kabuk-saver.exe')
+$programs = @('kabuk.exe', 'kabuk-watchdog.exe', 'kabuk-settings.exe', 'kabuk-saver.exe', 'kabuk-capture.exe')
 $extras = @('README.md', 'LICENSE')
 
 if (-not $SkipChecks) {
@@ -27,7 +27,7 @@ if (-not $SkipChecks) {
 }
 
 Write-Host "==> cargo build --release" -ForegroundColor Cyan
-cargo build --release -p kabuk -p kabuk-watchdog -p kabuk-settings -p kabuk-saver
+cargo build --release -p kabuk -p kabuk-watchdog -p kabuk-settings -p kabuk-saver -p kabuk-capture
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # The version is the workspace's.

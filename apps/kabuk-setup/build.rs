@@ -1,5 +1,5 @@
 //! Embeds Kabuk's logo as the icon, the application manifest (per-monitor V2 DPI
-//! awareness, as-invoker: no administrator rights) and the four programs it installs.
+//! awareness, as-invoker: no administrator rights) and the five programs it installs.
 //!
 //! The programs come from the folder `KABUK_SETUP_PAYLOAD` names (`tools/package.ps1`
 //! sets it to the release build); without it the setup holds nothing and says so, so a
@@ -9,11 +9,12 @@ use embed_manifest::manifest::{DpiAwareness, ExecutionLevel};
 use embed_manifest::{embed_manifest, new_manifest};
 
 /// The programs, as `kabuk_core::install::PROGRAMS` names them (a test checks they match).
-const PROGRAMS: [&str; 4] = [
+const PROGRAMS: [&str; 5] = [
     "kabuk.exe",
     "kabuk-watchdog.exe",
     "kabuk-settings.exe",
     "kabuk-saver.exe",
+    "kabuk-capture.exe",
 ];
 
 fn main() {

@@ -1,5 +1,5 @@
 //! `kabuk-setup.exe`: one file to give someone, which installs Kabuk for them without
-//! administrator rights (PLAN M14, DECISIONS D38). It holds the four programs; it asks
+//! administrator rights (PLAN M14, DECISIONS D38). It holds the five programs; it asks
 //! whether to go on and whether Kabuk starts at sign-in, stops a Kabuk already installed
 //! (as `kabuk --restore` does), puts the programs in a temporary folder and runs
 //! `kabuk --install` from there (programs, Start menu and desktop shortcuts, `Path`, the
