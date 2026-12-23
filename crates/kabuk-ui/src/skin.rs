@@ -1,9 +1,10 @@
 //! A look's tokens as the renderer's palette and font families: what every Kabuk program
 //! that draws for itself has in common.
 
+use kabuk_core::config::Look;
 use kabuk_theme::{Color, Tokens};
 
-use crate::node::Role;
+use crate::node::{Paint, Role};
 use crate::render::Families;
 
 /// Which token each colour role reads.
@@ -105,6 +106,30 @@ pub fn mix(a: Color, b: Color, share: f32) -> Color {
         b: ch(a.b, b.b),
         a: 1.0,
     }
+}
+
+/// The plate of a bar or a menu that floats over the screen in `look`: the launcher's own
+/// panel, or the notices' where the launcher has none that floats (Çizgi, Etkinlik).
+pub fn plate(look: Look) -> Paint {
+    let (fill, border, radius) = match look {
+        Look::Ada => (Role::Surface, Some((Role::SurfaceLine, 1.0)), 22.0),
+        Look::Cizgi => (Role::Desk, Some((Role::Line, 1.0)), 0.0),
+        Look::Devre => (Role::Surface, Some((Role::Accent, 1.5)), 6.0),
+        Look::Ray => (Role::Surface, Some((Role::Line, 1.0)), 20.0),
+        Look::Konsol => (Role::Desk, Some((Role::Accent, 1.0)), 0.0),
+        Look::Rihtim => (Role::Surface, Some((Role::GlassLine, 1.0)), 16.0),
+        Look::Etkinlik => (Role::Surface, None, 14.0),
+        Look::Pano => (Role::Surface, Some((Role::SurfaceLine, 1.0)), 10.0),
+        Look::Izgara => (Role::Desk, Some((Role::Fg, 3.0)), 0.0),
+        Look::Defter => (Role::Surface, Some((Role::SurfaceLine, 1.0)), 3.0),
+        Look::Cam | Look::Damla => (Role::Surface, Some((Role::SurfaceLine, 1.0)), 20.0),
+    };
+    Paint { fill, border, radius }
+}
+
+/// `top` laid over the opaque `under`.
+pub fn over(top: Color, under: Color) -> Color {
+    mix(top, under, top.a)
 }
 
 pub fn families(tokens: &Tokens) -> Families {

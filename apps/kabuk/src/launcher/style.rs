@@ -576,3 +576,22 @@ fn damla() -> LauncherStyle {
         ..a
     }
 }
+
+#[cfg(test)]
+mod tests {
+    //! Edge cases: the looks whose launcher does not float (Çizgi) or has no panel of its
+    //! own (Etkinlik).
+    use super::*;
+
+    /// What Kabuk's other programs float over the screen (the capture's bars) is on the
+    /// launcher's own plate; where the launcher has none that floats, on the notices'.
+    #[test]
+    fn the_shared_plate_is_the_launchers() {
+        for look in Look::ALL {
+            let s = LauncherStyle::of(look);
+            let own = s.panel.filter(|_| !matches!(s.place, Place::Docked { .. }));
+            let notice = crate::notify::style::NotifyStyle::of(look).toast_panel;
+            assert_eq!(kabuk_ui::skin::plate(look), own.unwrap_or(notice), "{look:?}");
+        }
+    }
+}
