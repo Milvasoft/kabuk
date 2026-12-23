@@ -489,6 +489,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "kabuk-capture"
+version = "1.0.25"
+dependencies = [
+ "embed-manifest",
+ "embed-resource",
+ "kabuk-core",
+ "kabuk-i18n",
+ "kabuk-snip",
+ "kabuk-theme",
+ "kabuk-ui",
+ "kabuk-win",
+ "tracing",
+]
+
+[[package]]
 name = "kabuk-core"
 version = "1.0.25"
 dependencies = [

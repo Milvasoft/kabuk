@@ -1,0 +1,24 @@
+[package]
+name = "kabuk-capture"
+description = "Kabuk's screenshots and screen recordings: the overlay an area is chosen on, the editor, the recorder and the player (PLAN M24)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+kabuk-core.workspace = true
+kabuk-i18n.workspace = true
+kabuk-snip.workspace = true
+kabuk-theme.workspace = true
+kabuk-ui.workspace = true
+kabuk-win.workspace = true
+tracing.workspace = true
+
+[build-dependencies]
+embed-manifest.workspace = true
+embed-resource.workspace = true
+
+[lints]
+workspace = true
