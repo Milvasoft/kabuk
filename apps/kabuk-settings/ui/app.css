@@ -69,3 +69,10 @@ body { background: var(--desk, #000); }
 @keyframes skel { to { background-position: -200% 0; } }
 .screen:not([data-motion="full"]) .sp.skel { animation: none; }
 @media (prefers-reduced-motion: reduce) { .sp.skel { animation: none; } }
+
+/* The outline a screenshot gets, on a small picture (PLAN M24). */
+.cap-shot { display: block; width: 200px; box-sizing: content-box; line-height: 0; }
+.cap-shot svg { width: 100%; height: auto; display: block; }
+
+/* A folder's path has no blanks to break at. */
+.set-row > span:first-child .h { overflow-wrap: anywhere; }

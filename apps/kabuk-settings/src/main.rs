@@ -31,7 +31,14 @@ fn main() {
     };
     // One settings window per Kabuk instance: a second start brings the first to the front.
     let class = kabuk_win::window::settings_class(Instance::for_state_dir(&paths.state_dir).id());
+    // `--module <page>`: the page to open at, as the capture program asks for its own.
+    let page = arg("--module")
+        .and_then(|p| p.to_str().map(str::to_owned))
+        .filter(|p| kabuk_win::webview::is_page_name(p));
     if let Some(open) = kabuk_win::window::windows_of_class(&class).first() {
+        if let Some(p) = &page {
+            kabuk_win::webview::ask_page(*open, p);
+        }
         open.focus();
         return;
     }
@@ -72,7 +79,8 @@ fn main() {
             std::process::exit(kabuk_core::instance::exit::STARTUP_FAILED);
         }
     };
-    if let Err(e) = window.navigate("index.html") {
+    let start = page.map_or("index.html".to_owned(), |p| format!("index.html#{p}"));
+    if let Err(e) = window.navigate(&start) {
         tracing::error!(error = %e, "settings page not loaded");
     }
     std::process::exit(window.run());

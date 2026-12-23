@@ -1,0 +1,26 @@
+{
+  "places": [
+    {"tour": "nav-capture", "label": "Screen capture", "does": "Settings for screenshots, print screen, screen recording, video, text from the screen, Snipping Tool"},
+    {"tour": "capture-take-over", "label": "Use Kabuk for Windows' capture shortcuts", "open": ["nav-capture"], "does": "Give Win+Shift+S and PrtSc to Kabuk or back to Windows' Snipping Tool"},
+    {"tour": "capture-save-pictures", "label": "Save screenshots automatically", "open": ["nav-capture"], "does": "Turn automatic saving of screenshots on or off"},
+    {"tour": "capture-pictures-folder", "label": "Screenshot folder", "open": ["nav-capture"], "does": "Change where screenshots are saved"},
+    {"tour": "capture-copy-changes", "label": "Copy again after each change", "open": ["nav-capture"], "does": "Copy an edited, marked-up screenshot to the clipboard after each change"},
+    {"tour": "capture-ask-pictures", "label": "Ask before closing an unsaved screenshot", "open": ["nav-capture"], "does": "Warn before closing a screenshot with unsaved changes"},
+    {"tour": "capture-several-windows", "label": "Open each capture in its own window", "open": ["nav-capture"], "does": "One window for all captures or a window for each"},
+    {"tour": "capture-hdr", "label": "Correct HDR colours", "open": ["nav-capture"], "does": "Fix washed out or too bright screenshots from an HDR monitor"},
+    {"tour": "capture-border", "label": "Add an outline to screenshots", "open": ["nav-capture"], "does": "Put a border, frame or outline around every screenshot"},
+    {"tour": "capture-border-color", "label": "Outline colour", "open": ["nav-capture"], "does": "Pick the colour of the border around screenshots", "needs": "“Add an outline to screenshots” is on"},
+    {"tour": "capture-save-videos", "label": "Save recordings automatically", "open": ["nav-capture"], "does": "Turn automatic saving of screen recordings on or off"},
+    {"tour": "capture-videos-folder", "label": "Recording folder", "open": ["nav-capture"], "does": "Change where screen recordings and videos are saved"},
+    {"tour": "capture-copy-videos", "label": "Copy recordings to the clipboard", "open": ["nav-capture"], "does": "Copy a finished recording to the clipboard"},
+    {"tour": "capture-ask-videos", "label": "Ask before closing an unsaved recording", "open": ["nav-capture"], "does": "Warn before closing a recording that is not saved"},
+    {"tour": "capture-microphone", "label": "Record the microphone", "open": ["nav-capture"], "does": "Record your voice in screen recordings"},
+    {"tour": "capture-system-sound", "label": "Record system sound", "open": ["nav-capture"], "does": "Record the computer's sound, audio or music in screen recordings"},
+    {"tour": "capture-pointer", "label": "Show the mouse pointer", "open": ["nav-capture"], "does": "Show or hide the mouse cursor in recordings"},
+    {"tour": "capture-scan-text", "label": "Look for text when a screenshot opens", "open": ["nav-capture"], "does": "Recognise text (OCR) in a screenshot by itself"},
+    {"tour": "capture-copy-text", "label": "Copy extracted text at once", "open": ["nav-capture"], "does": "Text extractor copies without asking"},
+    {"tour": "capture-join-lines", "label": "Remove line breaks", "open": ["nav-capture"], "does": "Extracted text without line breaks"},
+    {"tour": "capture-hide-emails", "label": "Hide e-mail addresses", "open": ["nav-capture"], "does": "Whether the editor's hiding covers e-mail addresses"},
+    {"tour": "capture-hide-phones", "label": "Hide phone numbers", "open": ["nav-capture"], "does": "Whether the editor's hiding covers phone numbers"}
+  ]
+}

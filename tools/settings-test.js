@@ -8,7 +8,7 @@
 // Needs `cargo build -p kabuk-settings --example bridge_stdio` first (tools/check.ps1
 // does it). With --shots every page is also saved as <dir>/<page>.png.
 //
-// Checked: all 12 pages render without script errors; every choice, switch and chip on
+// Checked: all 15 pages render without script errors; every choice, switch and chip on
 // every page writes a value the bridge accepts; the main settings land in the file as
 // TOML; the custom dimming delay refuses below 10 s, above 60 min and an empty value
 // and saves a valid one; a shortcut is recorded from the keyboard; a window rule is
@@ -36,7 +36,7 @@ const { chromium } = require("playwright");
 const root = path.resolve(__dirname, "..");
 const exe = path.join(root, "target", "debug", "examples", "bridge_stdio.exe");
 const ORIGIN = "https://kabuk.settings/";
-const PAGES = ["look", "wall", "saver", "bar", "windows", "desktops", "rules", "game", "launcher", "keys", "lang", "oled", "plugins", "about"];
+const PAGES = ["look", "wall", "saver", "bar", "windows", "desktops", "rules", "game", "launcher", "capture", "keys", "lang", "oled", "plugins", "about"];
 const TIMEOUT = 5000;
 // Creating a wallpaper asks the model twice and checks each answer on the GPU.
 const CREATE_TIMEOUT = 120000;
@@ -221,10 +221,15 @@ async function main() {
   await page.setViewportSize({ width: 1200, height: 740 });
   await page.$eval(".set-side", (s) => { s.scrollTop = 0; });
 
+  // How much wider the page is than its place; empty when it fits.
+  const sideways = () => page.$eval(".set-main", (m) => (m.scrollWidth > m.clientWidth ? `${m.scrollWidth} in ${m.clientWidth}` : ""));
+
   // Every page draws; every choice, switch and chip on it writes an accepted value.
   for (const p of PAGES) {
     await go(p);
     check((await page.locator(".set-main h3").count()) >= 1, `${p}: drawn`);
+    const wide = await sideways();
+    check(!wide, `${p}: as wide as its window (${wide})`);
     if (p === "wall") {
       // PLAN M19 U20: a gallery card whose preview has not come yet shows a placeholder.
       const waiting = await page.locator("img[data-gprev]:not([src])").count();
@@ -327,6 +332,45 @@ async function main() {
   await page.$eval(`[data-range="dropdown.height"]`, (el) => { el.value = "60"; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settled();
   check(/\[dropdown\][^[]*height = 60/.test(toml()), "dropdown: its height written");
   check((await page.locator(`[data-chord="shortcuts.dropdown"]`).first().innerText()).includes("Enter"), "dropdown: its shortcut beside it");
+
+  // Screen capture (PLAN M24): every `[capture]` setting has its control, the values land
+  // in the file, and another Kabuk program can open the page.
+  await go("capture");
+  const fields = ["take_over", "save_pictures", "copy_changes", "ask_pictures", "several_windows", "hdr", "border", "save_videos", "copy_videos", "ask_videos", "microphone", "system_sound", "pointer", "scan_text", "copy_text", "join_lines", "hide_emails", "hide_phones"];
+  const unset = [];
+  for (const f of fields) {
+    const at = page.locator(`[data-tgl="capture.${f}"]`);
+    const was = (await at.getAttribute("aria-checked")) === "true";
+    await at.click(); await settled();
+    if (!new RegExp(`\\[capture\\][^[]*\\n${f} = ${!was}`).test(toml())) unset.push(f);
+    if (f !== "border") { await at.click(); await settled(); }
+  }
+  check(unset.length === 0, `capture: ${fields.length} switches written (${unset.join(", ")})`);
+  check((await page.locator(".cap-shot").count()) === 1, "capture: the outline previewed once it is on");
+  await page.$eval("#cap-border-color", (el) => { el.value = "#12ab34"; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settled();
+  await page.$eval("#cap-border-width", (el) => { el.value = "6"; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settled();
+  const outline = await page.$eval(".cap-shot", (el) => { const s = getComputedStyle(el); return `${s.borderTopWidth} ${s.borderTopColor}`; });
+  check(/border_color = "#12ab34"/.test(toml()) && /border_width = 6/.test(toml()) && outline === "6px rgb(18, 171, 52)", `capture: the outline's colour and thickness, previewed (${outline})`);
+  if (shots) { await page.locator(".cap-shot").scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(shots, "capture-outline.png") }); }
+  await page.locator(".chip", { hasText: "Kaydırarak" }).click(); await settled();
+  check(/pinned = \["extract_text", "pick_color", "scroll"\]/.test(toml()), "capture: a tool pinned to the bar");
+  check((await page.locator(`[data-folder-for]`).count()) === 2, "capture: a folder for pictures and one for recordings");
+  await page.evaluate(() => { window.__folder = window.chrome.webview.postMessage; window.chrome.webview.postMessage = () => {}; });
+  await page.click(`[data-folder-for="capture.videos_folder"]`);
+  await page.evaluate(() => { window.chrome.webview.postMessage = window.__folder; window.__fromRust(JSON.stringify({ op: "picked", what: "folder", path: "D:\\Clips" })); }); await settled();
+  check(/videos_folder = ["']D:\\{1,2}Clips["']/.test(toml()) && (await page.locator(".set-main").innerText()).includes("D:\\Clips"), "capture: a folder chosen");
+  // A path has no blanks to break at.
+  await page.$eval(`[data-folder-for="capture.videos_folder"]`, (b) => { b.closest(".set-row").querySelector(".h").textContent = "D:\\" + "Clips".repeat(60); });
+  const long = await sideways();
+  check(!long, `capture: a long folder stays in its row (${long})`);
+  await page.click(`[data-chord="shortcuts.capture"][data-index="2"]`); await page.keyboard.press("Control+PrintScreen"); await settled();
+  check(toml().includes("Ctrl+PrtSc"), "capture: PrtSc recorded in a shortcut");
+  await page.click(`[data-reset="shortcuts.capture"]`); await settled();
+  await go("look");
+  await page.evaluate(() => window.__fromRust('{"op":"open","page":"capture"}')); await settled();
+  check((await page.locator(`[data-page="capture"].on`).count()) === 1, "capture: its page opened from outside");
+  await page.evaluate(() => window.__fromRust('{"op":"open","page":"constructor"}')); await settled();
+  check((await page.locator(`[data-page="capture"].on`).count()) === 1, "a page that is not there changes nothing");
 
   // Hot corners (asked for by the user): none by default, each corner's choice written.
   await go("windows");
@@ -852,7 +896,7 @@ async function main() {
   await page.click(`[data-walltab="gen"]`); await settled();
   check(await page.locator("[data-genrun]").isDisabled(), "create: waits for a connection");
   await page.click("[data-genconnect]"); await settled();
-  check((await page.locator(".conn .st").innerText()).includes("test-coder:7b"), "create: Ollama's coding model found");
+  check(await until(async () => (await page.locator(".conn .st").innerText()).includes("test-coder:7b")), "create: Ollama's coding model found");
   // A CI runner has no graphics card: every wallpaper takes too long a frame there and
   // is refused, as it would be on such a machine. The creation runs on the host and in
   // the test VM (docs/TESTING.md).

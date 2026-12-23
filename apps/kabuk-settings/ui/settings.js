@@ -49,7 +49,7 @@
   const LOOK_NAMES = { a: "ada", b: "cizgi", c: "devre", d: "ray", e: "konsol", f: "rihtim", g: "etkinlik", h: "pano", i: "izgara", j: "defter", l: "damla", m: "cam" };
   const DIM_MIN = 10, DIM_MAX = 3600, DIM_PRESETS = [30, 60, 120];
   const SAVER_WAITS = [3, 5, 10, 15];
-  const RANGES = { height: [24, 72], tray: [0, 12], gap: [0, 32], bright: [10, 100, 5], dropdown: [20, 90, 5], workspaces: [1, 9], drift: [1, 120], minWidth: [1, 16384] };
+  const RANGES = { height: [24, 72], tray: [0, 12], gap: [0, 32], bright: [10, 100, 5], dropdown: [20, 90, 5], workspaces: [1, 9], drift: [1, 120], minWidth: [1, 16384], border: [1, 20] };
 
   const cfg = () => S.config;
   const at = (root, path) => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), root);
@@ -62,7 +62,7 @@
   /* ---------- building blocks (the design page's helpers) ---------- */
   const head = (title, desc) => `<div><h3>${title}</h3><p>${desc}</p></div>`;
   const row = (label, hint, control, extra = "") => `<div class="set-row${extra}"><span><b>${label}</b><span class="h">${hint}</span></span>${control}</div>`;
-  const tgl = (path, label, hint) => row(label, hint + resetIfChanged(path) + refusalFor(path),`<button class="tgl" type="button" role="switch" aria-checked="${!!get(path)}" aria-label="${escapeHtml(label)}" data-tgl="${path}"></button>`);
+  const tgl = (path, label, hint, attrs = "") => row(label, hint + resetIfChanged(path) + refusalFor(path),`<button class="tgl" type="button" role="switch" aria-checked="${!!get(path)}" aria-label="${escapeHtml(label)}" data-tgl="${path}" ${attrs}></button>`);
   const seg = (aria, buttons) => `<span class="seg" role="group" aria-label="${escapeHtml(aria)}">${buttons}</span>`;
   const choice = (path, now, options) => options.map(([v, n]) => {
     const on = now === v;
@@ -97,7 +97,7 @@
 
   /* ---------- shortcuts ---------- */
   const MODS = [["ctrlKey", "Ctrl"], ["altKey", "Alt"], ["shiftKey", "Shift"], ["metaKey", "Win"]];
-  const NAMED = { Space: "Space", Enter: "Enter", Tab: "Tab", Escape: "Esc", Backspace: "Backspace", Delete: "Delete", Insert: "Insert", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown", ArrowLeft: "Left", ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down" };
+  const NAMED = { Space: "Space", Enter: "Enter", Tab: "Tab", Escape: "Esc", Backspace: "Backspace", Delete: "Delete", Insert: "Insert", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown", ArrowLeft: "Left", ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down", PrintScreen: "PrtSc" };
   function keyName(e) {
     if (/^Key[A-Z]$/.test(e.code)) return e.code.slice(3);
     if (/^Digit[0-9]$/.test(e.code)) return e.code.slice(5);
@@ -179,7 +179,7 @@
   document.addEventListener("keyup", onKey, true);
 
   /* ---------- pages ---------- */
-  const navItems = [["look", "app"], ["wall", "image"], ["saver", "lock"], ["bar", "tile"], ["windows", "tile"], ["desktops", "app"], ["rules", "file"], ["game", "pad"], ["launcher", "search"], ["keys", "term"], ["lang", "globe"], ["oled", "shield"], ["plugins", "down"], ["about", "cube"]];
+  const navItems = [["look", "app"], ["wall", "image"], ["saver", "lock"], ["bar", "tile"], ["windows", "tile"], ["desktops", "app"], ["rules", "file"], ["game", "pad"], ["launcher", "search"], ["capture", "shot-area", `data-tour="nav-capture"`], ["keys", "term"], ["lang", "globe"], ["oled", "shield"], ["plugins", "down"], ["about", "cube"]];
 
   function lookPage() {
     const c = code();
@@ -791,7 +791,7 @@
         <div><button class="set-btn ghost" type="button" data-grid-reset ${g.ordered ? "" : "disabled"}>${t("lpGridReset")}</button></div></div>`;
   }
 
-  const KEYS = ["launcher", "workspace", "move_to_workspace", "focus_left", "focus_down", "focus_up", "focus_right", "move_left", "move_down", "move_up", "move_right", "toggle_float", "close_window", "cycle_layout", "toggle_scratchpad", "to_scratchpad", "toggle_group", "next_tab", "overview", "start_saver", "app_grid", "keys_card", "focus_bar", "quick_settings", "dropdown", "drag"];
+  const KEYS = ["launcher", "workspace", "move_to_workspace", "focus_left", "focus_down", "focus_up", "focus_right", "move_left", "move_down", "move_up", "move_right", "toggle_float", "close_window", "cycle_layout", "toggle_scratchpad", "to_scratchpad", "toggle_group", "next_tab", "overview", "capture", "record", "extract_text", "start_saver", "app_grid", "keys_card", "focus_bar", "quick_settings", "dropdown", "drag"];
   function keysPage() {
     const any = KEYS.some((k) => changed("shortcuts." + k));
     return head(t("navKeys"), t("keysDesc")) + (any ? `<div><button class="set-btn ghost" type="button" data-reset-keys>${t("setResetKeys")}</button></div>` : "") + `
@@ -808,6 +808,60 @@
       ${row(t("dateLbl"), t("dateH"), `<span class="h" style="color:var(--fg-s);font-family:var(--num)">${date}</span>`)}
       ${row(t("decimal"), "", `<span class="h" style="color:var(--fg-s);font-family:var(--num)">${t("decimalV")}</span>`)}</div>
       <div class="note">${t("langNote")}</div>`;
+  }
+
+  /* Screen capture (PLAN M24, DECISIONS D113): every `[capture]` setting and the shortcuts
+     that start one. */
+  const CAPTURE_TOOLS = [["extract_text", "capText"], ["pick_color", "capColor"], ["scroll", "capScroll"]];
+  function captureFolder(path, label, own, attrs) {
+    const now = get(path);
+    return rowFor(path, label, now ? escapeHtml(now) : own, `<button class="set-btn ghost" type="button" data-folder-for="${path}" aria-label="${escapeHtml(label)}: ${t("setCapFolderPick")}" ${attrs}>${t("setCapFolderPick")}</button>`);
+  }
+  function captureBorder() {
+    const c = cfg().capture;
+    if (!c.border) return "";
+    const color = `<input type="color" class="swatch-pick on" id="cap-border-color" data-color="capture.border_color" value="${HEX.test(c.border_color) ? c.border_color : "#000000"}" aria-label="${t("setCapBorderColor")}" title="${t("setCapBorderColor")}" data-tour="capture-border-color">`;
+    return `${rowFor("capture.border_color", t("setCapBorderColor"), "", color)}
+      ${rowFor("capture.border_width", t("setCapBorderWidth"), "", range("cap-border-width", "capture.border_width", RANGES.border, c.border_width, t("setCapBorderWidth")))}
+      ${row(t("setCapBorderPreview"), "", `<span class="cap-shot" role="img" aria-label="${t("setCapBorderPreview")}" style="border:${c.border_width}px solid ${escapeHtml(c.border_color)}">${A.wallSvg("image", 200, 112, 5)}</span>`)}`;
+  }
+  function capturePage() {
+    const c = cfg().capture;
+    const key = (k, name) => rowFor("shortcuts." + k, t(name), "", chordEditor("shortcuts." + k, t(name)));
+    const tools = CAPTURE_TOOLS.map(([k, name]) => {
+      const on = c.pinned.includes(k);
+      const next = CAPTURE_TOOLS.map(([x]) => x).filter((x) => (x === k ? !on : c.pinned.includes(x)));
+      return `<button type="button" class="chip${on ? " on" : ""}" data-set="capture.pinned" data-val='${escapeHtml(JSON.stringify(next))}' aria-pressed="${on}">${icon("check")}${t(name)}</button>`;
+    }).join("");
+    return head(t("navCapture"), t("setCapDesc")) + `
+      <div class="set-grp"><span class="gl">${t("setCapKeys")}</span>
+      ${tgl("capture.take_over", t("setCapTakeOver"), t("setCapTakeOverH"), `data-tour="capture-take-over"`)}
+      ${key("capture", "setKeyCapture")}${key("record", "setKeyRecord")}${key("extract_text", "setKeyExtractText")}</div>
+      <div class="set-grp"><span class="gl">${t("setCapPictures")}</span>
+      ${tgl("capture.save_pictures", t("setCapSavePictures"), t("setCapSavePicturesH"), `data-tour="capture-save-pictures"`)}
+      ${captureFolder("capture.pictures_folder", t("setCapPicturesFolder"), t("setCapPicturesOwn"), `data-tour="capture-pictures-folder"`)}
+      ${tgl("capture.copy_changes", t("setCapCopyChanges"), t("setCapCopyChangesH"), `data-tour="capture-copy-changes"`)}
+      ${tgl("capture.ask_pictures", t("setCapAskPictures"), t("setCapAskPicturesH"), `data-tour="capture-ask-pictures"`)}
+      ${tgl("capture.several_windows", t("setCapSeveral"), t("setCapSeveralH"), `data-tour="capture-several-windows"`)}
+      ${tgl("capture.hdr", t("setCapHdr"), t("setCapHdrH"), `data-tour="capture-hdr"`)}
+      ${tgl("capture.border", t("setCapBorder"), t("setCapBorderH"), `data-tour="capture-border"`)}
+      ${captureBorder()}</div>
+      <div class="set-grp"><span class="gl">${t("setCapVideos")}</span>
+      ${tgl("capture.save_videos", t("setCapSaveVideos"), t("setCapSaveVideosH"), `data-tour="capture-save-videos"`)}
+      ${captureFolder("capture.videos_folder", t("setCapVideosFolder"), t("setCapVideosOwn"), `data-tour="capture-videos-folder"`)}
+      ${tgl("capture.copy_videos", t("setCapCopyVideos"), t("setCapCopyVideosH"), `data-tour="capture-copy-videos"`)}
+      ${tgl("capture.ask_videos", t("setCapAskVideos"), t("setCapAskVideosH"), `data-tour="capture-ask-videos"`)}
+      ${tgl("capture.microphone", t("setCapMicrophone"), t("setCapMicrophoneH"), `data-tour="capture-microphone"`)}
+      ${tgl("capture.system_sound", t("setCapSound"), t("setCapSoundH"), `data-tour="capture-system-sound"`)}
+      ${tgl("capture.pointer", t("setCapPointer"), t("setCapPointerH"), `data-tour="capture-pointer"`)}</div>
+      <div class="set-grp"><span class="gl">${t("setCapText")}</span>
+      ${tgl("capture.scan_text", t("setCapScan"), t("setCapScanH"), `data-tour="capture-scan-text"`)}
+      ${tgl("capture.copy_text", t("setCapCopyText"), t("setCapCopyTextH"), `data-tour="capture-copy-text"`)}
+      ${tgl("capture.join_lines", t("setCapJoin"), t("setCapJoinH"), `data-tour="capture-join-lines"`)}
+      ${tgl("capture.hide_emails", t("setCapEmails"), t("setCapEmailsH"), `data-tour="capture-hide-emails"`)}
+      ${tgl("capture.hide_phones", t("setCapPhones"), t("setCapPhonesH"), `data-tour="capture-hide-phones"`)}</div>
+      <div class="set-grp"><span class="gl">${t("setCapPinned")}. ${t("setCapPinnedH")}</span>
+        <div class="chips" role="group" aria-label="${t("setCapPinned")}">${tools}</div></div>`;
   }
 
   const dimLabel = (sec) => sec % 60 === 0 ? `${sec / 60} ${t("unitM")}` : `${sec} ${t("unitS")}`;
@@ -913,7 +967,7 @@
     return `<div>${check}${open}</div>${said ? `<div class="note" data-update-said="${u.state}">${escapeHtml(said)}</div>` : ""}`;
   }
 
-  const PAGES = { look: lookPage, wall: wallPage, saver: saverPage, bar: barPage, windows: windowsPage, desktops: desktopsPage, plugins: pluginsPage, rules: rulesPage, game: gamePage, launcher: launcherPage, keys: keysPage, lang: langPage, oled: oledPage, about: aboutPage };
+  const PAGES = { look: lookPage, wall: wallPage, saver: saverPage, bar: barPage, windows: windowsPage, desktops: desktopsPage, plugins: pluginsPage, rules: rulesPage, game: gamePage, launcher: launcherPage, capture: capturePage, keys: keysPage, lang: langPage, oled: oledPage, about: aboutPage };
 
   /* ---------- search (PLAN M19 U20) ---------- */
   /* Settings found by their label, hint and page in the language in use: every page drawn
@@ -1008,7 +1062,7 @@
       <div class="set-win">
         <nav class="set-side" aria-label="${t("setNav")}"><div class="set-brand"><img class="mark" src="mark-${S.mode === "light" ? "light" : "dark"}.svg" alt="">${t("setBrand")}</div>
           <div class="set-find" role="search">${icon("search")}<input type="search" id="set-search" value="${escapeHtml(ui.search)}" placeholder="${t("setSearch")}" aria-label="${t("setSearch")}" autocomplete="off" spellcheck="false"></div>
-          ${navItems.map(([k, ic]) => `<button class="set-nav${ui.page === k ? " on" : ""}" type="button" data-page="${k}" aria-current="${ui.page === k ? "page" : "false"}">${icon(ic)}${t("nav-" + k)}</button>`).join("")}
+          ${navItems.map(([k, ic, attrs = ""]) => `<button class="set-nav${ui.page === k ? " on" : ""}" type="button" data-page="${k}" aria-current="${ui.page === k ? "page" : "false"}" ${attrs}>${icon(ic)}${t("nav-" + k)}</button>`).join("")}
         </nav>
         <div class="set-main">${problems}${refused}${page}</div>
       </div></div>`;
@@ -1026,19 +1080,19 @@
   }
 
   /* ---------- input ---------- */
+  function openPage(page) {
+    ui.page = page; ui.refused = null; ui.capture = null; capture(false); ui.ruleForm = null; ui.rulePicking = false; ui.dimCustom = null;
+    ui.fileMsg = null; ui.confirmReset = false; ui.search = "";
+    if (ui.page === "about" || ui.page === "wall" || ui.page === "rules") post({ op: "info" });
+    render();
+    document.querySelector(`[data-page="${ui.page}"]`)?.focus({ preventScroll: true });
+  }
   document.addEventListener("click", (e) => {
     const on = (sel) => e.target.closest(sel);
     let el;
     ui.found = null;
     if ((el = on("[data-found]"))) { const hit = (ui.hits || [])[Number(el.dataset.found)]; if (hit) goToFound(hit); return; }
-    if ((el = on("[data-page]"))) {
-      ui.page = el.dataset.page; ui.refused = null; ui.capture = null; capture(false); ui.ruleForm = null; ui.rulePicking = false; ui.dimCustom = null;
-      ui.fileMsg = null; ui.confirmReset = false; ui.search = "";
-      if (ui.page === "about" || ui.page === "wall" || ui.page === "rules") post({ op: "info" });
-      render();
-      document.querySelector(`[data-page="${ui.page}"]`)?.focus({ preventScroll: true });
-      return;
-    }
+    if ((el = on("[data-page]"))) { openPage(el.dataset.page); return; }
     // Plugins (DECISIONS D111).
     if (on("[data-plugins-catalog]")) { ui.pluginsFetching = true; render(); post({ op: "plugins-catalog" }); return; }
     if ((el = on("[data-plugin-install]"))) { ui.pluginProgress = null; post({ op: "plugin-install", id: el.dataset.pluginInstall }); return; }
@@ -1112,6 +1166,7 @@
     if ((el = on("[data-grid-show]"))) { post({ op: "app-grid-show", open: el.dataset.gridShow }); return; }
     if ((el = on("[data-grid-reset]"))) { post({ op: "app-grid-reset" }); return; }
     if ((el = on("[data-pick]"))) { ui.pending = el.dataset.pick === "image" ? "wall" : "folder"; post({ op: "pick", what: el.dataset.pick }); return; }
+    if ((el = on("[data-folder-for]"))) { ui.pending = { path: el.dataset.folderFor }; post({ op: "pick", what: "folder" }); return; }
     if (on("[data-preview-saver]")) { post({ op: "preview-saver" }); return; }
     if (on("[data-quit]")) { post({ op: "quit" }); return; }
     if (on("[data-update-check]")) { post({ op: "update-check" }); return; }
@@ -1208,6 +1263,7 @@
     if (el.id === "dim-value" || el.id === "dim-unit") { const sec = readDim(); if (sec != null) set("oled.dim_after_secs", sec); }
     if (el.id === "accent-color") set("appearance.accent", el.value.toLowerCase());
     if (el.id === "bar-color") set("bar.color", el.value.toUpperCase());
+    if (el.dataset.color) set(el.dataset.color, el.value.toLowerCase());
     if (el.dataset.select) set(el.dataset.select, el.value);
     if (el.dataset.saverCorner !== undefined) {
       // One corner starts the screen saver: the one chosen takes it from any other.
@@ -1332,15 +1388,23 @@
         ui.themeMsg = m.done === "exported" ? tv("thExported", m.path) : m.done === "failed" ? m.reason || t("thFailed") : "";
         render();
         break;
+      case "open":
+        // Asked for by another Kabuk program, or by a second start.
+        if (S && Object.hasOwn(PAGES, m.page)) openPage(m.page);
+        break;
       case "picked":
         if (!m.path) break;
         if (ui.pending === "wall") chooseWall("image", m.path);
         else if (ui.pending === "folder") set("launcher.indexed_folders", [...cfg().launcher.indexed_folders, m.path]);
+        else if (ui.pending?.path) set(ui.pending.path, m.path);
         ui.pending = null;
         break;
     }
   });
 
   fetch("sprite.svg").then((r) => r.text()).then((svg) => { document.getElementById("sprite").innerHTML = svg; });
+  // The page the window was opened for (`kabuk-settings --module capture`).
+  const asked = location.hash.slice(1);
+  if (Object.hasOwn(PAGES, asked)) ui.page = asked;
   post({ op: "load" });
 })();
