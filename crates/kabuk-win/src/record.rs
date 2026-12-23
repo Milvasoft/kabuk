@@ -692,6 +692,8 @@ impl Writer {
                 t.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
                 t.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32)?;
                 t.SetUINT32(&MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709.0 as u32)?;
+                // Without it the file does not say what its colours are, and players guess.
+                t.SetUINT32(&MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709.0 as u32)?;
                 t.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)?;
                 Ok(t)
             };
@@ -1048,17 +1050,28 @@ mod tests {
         let d = Device::without_card().unwrap();
         assert!(!d.has_video());
         film(d, &path, (320, 240), true).unwrap();
-        let mut played = crate::film::Film::open(&path, |_| {}).unwrap();
-        let started = std::time::Instant::now();
-        let p = loop {
-            if let Some(p) = played.picture((16, 12)) {
-                break p;
-            }
-            assert!(started.elapsed() < PATIENCE, "no picture");
-            std::thread::sleep(Duration::from_millis(10));
-        };
-        let middle = &p.px[(6 * 16 + 8) * 4..][..3];
-        assert!(middle[0] < 12 && middle[1] < 12 && middle[2] > 243, "red: {middle:?}");
+        // Read from the file: how it is turned into the screen's colours is the player's.
+        const RED_IN_FILM: [u8; 3] = [63, 102, 240];
+        let middle = crate::film::middle(&path).unwrap();
+        assert!(
+            middle.iter().zip(RED_IN_FILM).all(|(a, b)| a.abs_diff(b) <= 3),
+            "red: {middle:?}"
+        );
+    }
+
+    /// Small films said nothing, and players took their colours for the older standard's.
+    #[test]
+    fn a_film_says_what_its_colours_are() {
+        /// Primaries, transfer and matrix, each BT.709's number.
+        const BT709: [u8; 6] = [0, 1, 0, 1, 0, 1];
+        let dir = tempfile::tempdir().unwrap();
+        for (name, device) in [("card", Device::new()), ("none", Device::without_card())] {
+            let path = dir.path().join(name).with_extension("mp4");
+            film(device.unwrap(), &path, (320, 240), false).unwrap();
+            let bytes = std::fs::read(path).unwrap();
+            let at = bytes.windows(4).position(|w| w == b"colr").expect(name);
+            assert_eq!(bytes[at + 8..][..6], BT709, "{name}");
+        }
     }
 
     #[test]

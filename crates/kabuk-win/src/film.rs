@@ -532,6 +532,21 @@ pub fn length(film: &Path) -> std::io::Result<Duration> {
     }
 }
 
+/// What stands in the middle of a film's first picture as the file has it: brightness, blue,
+/// red.
+#[cfg(test)]
+pub(crate) fn middle(film: &Path) -> windows::core::Result<[u8; 3]> {
+    let pictures = Reader::pictures(film, &MFVideoFormat_NV12, |s| s)?;
+    let (_, buffer) = pictures.piece()?.ok_or_else(windows::core::Error::empty)?;
+    let (w, h) = (pictures.size.0 as usize, pictures.size.1 as usize);
+    let mut found = [0; 3];
+    read(&seen(buffer, pictures.size, pictures.stride)?, |px| {
+        let tint = w * h + h / 4 * w + w / 4 * 2;
+        found = [px[h / 2 * w + w / 2], px[tint], px[tint + 1]];
+    })?;
+    Ok(found)
+}
+
 #[cfg(test)]
 mod tests {
     //! Edge cases: a file that is no film, a name with spaces and Turkish letters, a cut
