@@ -3,6 +3,8 @@
 //! moment is mixed into one track. Times are in hundreds of nanoseconds, as Windows
 //! counts them.
 
+use crate::select::Area;
+
 /// A second.
 pub const SECOND: i64 = 10_000_000;
 /// The sound track: samples a second, of two channels.
@@ -151,6 +153,74 @@ pub fn video_size(w: u32, h: u32) -> (u32, u32) {
     (even(w), even(h))
 }
 
+/// The `area` of a picture (`rows` of blue, green, red and a spare byte, `pitch` bytes from
+/// one to the next, `content` large) as a video's picture of `size`, whose sides are even:
+/// all the brightness, then blue and red for each 2 × 2 pixels (NV12, BT.709, 16 to 235).
+/// What of the area lies outside the picture is black.
+pub fn nv12(rows: &[u8], pitch: usize, content: (i32, i32), area: Area, size: (u32, u32)) -> Vec<u8> {
+    const RED: f32 = 0.2126;
+    const BLUE: f32 = 0.0722;
+    const LIGHT: (f32, f32) = (16.0, 219.0 / 255.0);
+    const TINT: (f32, f32) = (128.0, 224.0 / 255.0);
+    let (w, h) = (size.0 as usize, size.1 as usize);
+    // For each pixel the two of the area it lies between, and how near it is to the second.
+    let between = |n: usize, from: i32| -> Vec<(i32, i32, f32)> {
+        let step = from as f32 / n as f32;
+        (0..n)
+            .map(|i| {
+                let at = ((i as f32 + 0.5) * step - 0.5).clamp(0.0, (from - 1).max(0) as f32);
+                let first = at as i32;
+                (first, (first + 1).min((from - 1).max(0)), at - at.floor())
+            })
+            .collect()
+    };
+    let (across, down) = (between(w, area.w), between(h, area.h));
+    let pixel = |x: i32, y: i32| -> [f32; 3] {
+        let (x, y) = (x + area.x, y + area.y);
+        if x < 0 || y < 0 || x >= content.0 || y >= content.1 {
+            return [0.0; 3];
+        }
+        match rows.get(y as usize * pitch + x as usize * 4..) {
+            Some([b, g, r, ..]) => [f32::from(*b), f32::from(*g), f32::from(*r)],
+            _ => [0.0; 3],
+        }
+    };
+    let mix = |a: [f32; 3], b: [f32; 3], t: f32| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t);
+    let mut out = vec![0; w * h * 3 / 2];
+    let (light, tints) = out.split_at_mut(w * h);
+    let mut sums = vec![[0.0f32; 3]; w / 2];
+    for (y, &(top, bottom, v)) in down.iter().enumerate() {
+        for (x, &(left, right, u)) in across.iter().enumerate() {
+            let mut c = pixel(left, top);
+            if u > 0.0 {
+                c = mix(c, pixel(right, top), u);
+            }
+            if v > 0.0 {
+                let mut under = pixel(left, bottom);
+                if u > 0.0 {
+                    under = mix(under, pixel(right, bottom), u);
+                }
+                c = mix(c, under, v);
+            }
+            let l = c[0] * BLUE + c[1] * (1.0 - RED - BLUE) + c[2] * RED;
+            light[y * w + x] = (LIGHT.0 + l * LIGHT.1).round() as u8;
+            if let Some(s) = sums.get_mut(x / 2) {
+                *s = [s[0] + c[0], s[1] + l, s[2] + c[2]];
+            }
+        }
+        if y % 2 == 1 {
+            let row = &mut tints[y / 2 * w..][..w];
+            for (to, s) in row.chunks_exact_mut(2).zip(&mut sums) {
+                let tint =
+                    |c: f32, share: f32| (TINT.0 + (c - s[1]) / 4.0 / (2.0 * (1.0 - share)) * TINT.1).round() as u8;
+                (to[0], to[1]) = (tint(s[0], BLUE), tint(s[2], RED));
+                *s = [0.0; 3];
+            }
+        }
+    }
+    out
+}
+
 /// Bits a second for a video of this size and rate: enough for sharp text.
 pub fn bitrate((w, h): (u32, u32), fps: u32) -> u32 {
     /// Bits for each pixel shown.
@@ -165,6 +235,35 @@ mod tests {
     //! resuming when not paused; packets that waver, come late, overlap, leave a gap; a
     //! screen wider than video can be, an area of one pixel.
     use super::*;
+
+    /// Edge cases: each pure colour, a part of the picture with bytes between its rows, a
+    /// part that reaches past it, a picture made smaller.
+    #[test]
+    fn pictures_take_the_videos_colours() {
+        let of = |c: [u8; 3]| {
+            let rows = [c[0], c[1], c[2], 0].repeat(4);
+            let v = nv12(&rows, 8, (2, 2), Area::new(0, 0, 2, 2), (2, 2));
+            assert!(v[..4].iter().all(|l| *l == v[0]), "{v:?}");
+            [v[0], v[4], v[5]]
+        };
+        assert_eq!(of([0, 0, 0]), [16, 128, 128]);
+        assert_eq!(of([255, 255, 255]), [235, 128, 128]);
+        assert_eq!(of([0, 0, 255]), [63, 102, 240]);
+        assert_eq!(of([0, 255, 0]), [173, 42, 26]);
+        assert_eq!(of([255, 0, 0]), [32, 240, 118]);
+
+        // 4 × 2, white in its last two columns, four bytes after each row.
+        let row: Vec<u8> = [[0; 4], [0; 4], [255; 4], [255; 4], [9; 4]].concat();
+        let rows = [row.clone(), row].concat();
+        let light = |area, size: (u32, u32)| nv12(&rows, 20, (4, 2), area, size)[..size.0 as usize].to_vec();
+        assert_eq!(light(Area::new(1, 0, 2, 2), (2, 2)), [16, 235]);
+        assert_eq!(
+            light(Area::new(2, 0, 4, 2), (4, 2)),
+            [235, 235, 16, 16],
+            "past its edge"
+        );
+        assert_eq!(light(Area::new(0, 0, 4, 2), (2, 2)), [16, 235], "smaller");
+    }
 
     #[test]
     fn pauses_are_not_in_the_film() {

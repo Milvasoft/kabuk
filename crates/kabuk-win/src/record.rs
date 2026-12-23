@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::Duration;
 
-use kabuk_snip::recording::{bitrate, video_size, Mixer, Timeline, CHANNELS, RATE, SECOND};
+use kabuk_snip::recording::{bitrate, nv12, video_size, Mixer, Timeline, CHANNELS, RATE, SECOND};
 use kabuk_snip::select::Area;
 use windows::core::{Interface, HSTRING};
 use windows::Foundation::TypedEventHandler;
@@ -221,7 +221,7 @@ struct Film {
     mixer: Mixer,
     ears: [Option<Ear>; 2],
     /// The last picture and when it went into the film.
-    last: Option<(ID3D11Texture2D, i64)>,
+    last: Option<(Shot, i64)>,
     /// The last picture is newer than what the film shows of it.
     waiting: bool,
     /// The sound is written up to here.
@@ -254,7 +254,7 @@ impl Film {
         let open = || -> windows::core::Result<_> {
             let toner = white.map(|w| Toner::new(&device, w)).transpose()?;
             let writer = Writer::create(&device, &plan.file, w, h)?;
-            let scaler = Scaler::new(&device, area, (w, h))?;
+            let scaler = Scaler::new(&device, area, (w, h));
             let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&device.winrt, format, BUFFERS, size)?;
             let session = pool.CreateCaptureSession(&item)?;
             let _ = session.SetIsBorderRequired(false);
@@ -471,9 +471,45 @@ fn remove(file: &Path) {
     }
 }
 
+/// A picture in the video's size and colours (NV12).
+enum Shot {
+    Card(ID3D11Texture2D),
+    Memory(Vec<u8>),
+}
+
 /// Cuts the recorded area out of each picture and turns it into the video's size and
-/// colours, on the graphics card.
-struct Scaler {
+/// colours: on the graphics card, or by itself where there is none with video parts.
+enum Scaler {
+    Card(CardScaler),
+    Plain { area: Area, size: (u32, u32) },
+}
+
+impl Scaler {
+    fn new(device: &Device, area: Area, size: (u32, u32)) -> Scaler {
+        match CardScaler::new(device, area, size) {
+            Ok(s) => Scaler::Card(s),
+            Err(e) => {
+                tracing::warn!(error = %e, "the graphics card does not prepare the pictures; Kabuk does");
+                Scaler::Plain { area, size }
+            }
+        }
+    }
+
+    /// `texture` holds a picture of `content` size; what of the area lies outside it (a
+    /// window made smaller) is black.
+    fn scaled(&self, device: &Device, texture: &ID3D11Texture2D, content: SizeInt32) -> windows::core::Result<Shot> {
+        match self {
+            Scaler::Card(s) => s.scaled(device, texture, content).map(Shot::Card),
+            Scaler::Plain { area, size } => device
+                .mapped(texture, |rows, pitch| {
+                    nv12(rows, pitch, (content.Width, content.Height), *area, *size)
+                })
+                .map(Shot::Memory),
+        }
+    }
+}
+
+struct CardScaler {
     video: ID3D11VideoDevice,
     context: ID3D11VideoContext1,
     ways: ID3D11VideoProcessorEnumerator,
@@ -482,8 +518,8 @@ struct Scaler {
     size: (u32, u32),
 }
 
-impl Scaler {
-    fn new(device: &Device, area: Area, size: (u32, u32)) -> windows::core::Result<Scaler> {
+impl CardScaler {
+    fn new(device: &Device, area: Area, size: (u32, u32)) -> windows::core::Result<CardScaler> {
         use windows::Win32::Graphics::Dxgi::Common::{
             DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709,
         };
@@ -513,7 +549,7 @@ impl Scaler {
             context.VideoProcessorSetStreamColorSpace1(&processor, 0, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
             context.VideoProcessorSetOutputColorSpace1(&processor, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709);
             context.VideoProcessorSetOutputBackgroundColor(&processor, false, &BLACK);
-            Ok(Scaler {
+            Ok(CardScaler {
                 video,
                 context,
                 ways,
@@ -524,8 +560,7 @@ impl Scaler {
         }
     }
 
-    /// `texture` holds a picture of `content` size; what of the area lies outside it (a
-    /// window made smaller) is black.
+    /// As [`Scaler::scaled`].
     fn scaled(
         &self,
         device: &Device,
@@ -609,7 +644,7 @@ pub(crate) struct Writer {
     picture: u32,
     sound: u32,
     /// Keeps the encoder's hold on the device.
-    _manager: IMFDXGIDeviceManager,
+    _manager: Option<IMFDXGIDeviceManager>,
 }
 
 impl Writer {
@@ -617,7 +652,7 @@ impl Writer {
     /// room for one more) or the film is a small one, Windows' own encoder does.
     pub(crate) fn create(device: &Device, file: &Path, w: u32, h: u32) -> windows::core::Result<Writer> {
         media_foundation()?;
-        if w.min(h) < CARD_SHORTEST {
+        if w.min(h) < CARD_SHORTEST || !device.has_video() {
             return Writer::with(device, file, (w, h), false);
         }
         Writer::with(device, file, (w, h), true).or_else(|e| {
@@ -629,17 +664,22 @@ impl Writer {
     fn with(device: &Device, file: &Path, (w, h): (u32, u32), card: bool) -> windows::core::Result<Writer> {
         // SAFETY: (whole block) Media Foundation objects made and set up here.
         unsafe {
-            let (mut token, mut manager) = (0, None);
-            MFCreateDXGIDeviceManager(&mut token, &mut manager)?;
-            let manager = manager.ok_or_else(windows::core::Error::empty)?;
-            manager.ResetDevice(&device.d3d, token)?;
+            let mut manager = None;
+            if device.has_video() {
+                let mut token = 0;
+                MFCreateDXGIDeviceManager(&mut token, &mut manager)?;
+                let m = manager.as_ref().ok_or_else(windows::core::Error::empty)?;
+                m.ResetDevice(&device.d3d, token)?;
+            }
             let mut options = None;
             MFCreateAttributes(&mut options, 4)?;
             let options = options.ok_or_else(windows::core::Error::empty)?;
             options.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, card.into())?;
             options.SetUINT32(&MF_SINK_WRITER_DISABLE_THROTTLING, 1)?;
             options.SetGUID(&MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_MPEG4)?;
-            options.SetUnknown(&MF_SINK_WRITER_D3D_MANAGER, &manager)?;
+            if let Some(m) = &manager {
+                options.SetUnknown(&MF_SINK_WRITER_D3D_MANAGER, m)?;
+            }
             let sink = MFCreateSinkWriterFromURL(&HSTRING::from(file.as_os_str()), None, &options)?;
 
             let picture = |kind: &windows::core::GUID| -> windows::core::Result<IMFMediaType> {
@@ -688,7 +728,11 @@ impl Writer {
         }
     }
 
-    fn picture(&self, texture: &ID3D11Texture2D, at: i64) -> windows::core::Result<()> {
+    fn picture(&self, shot: &Shot, at: i64) -> windows::core::Result<()> {
+        let texture = match shot {
+            Shot::Card(t) => t,
+            Shot::Memory(px) => return self.ready(&in_memory(px)?, at),
+        };
         // SAFETY: (whole block) the sample holds the texture, which is not drawn on again.
         unsafe {
             let buffer = MFCreateDXGISurfaceBuffer(&ID3D11Texture2D::IID, texture, 0, false)?;
@@ -698,18 +742,10 @@ impl Writer {
     }
 
     pub(crate) fn sound(&self, samples: &[i16], at: i64) -> windows::core::Result<()> {
-        let bytes = std::mem::size_of_val(samples) as u32;
         let length = (samples.len() / CHANNELS) as i64 * SECOND / RATE;
-        // SAFETY: (whole block) the buffer is as long as the samples copied into it.
-        unsafe {
-            let buffer = MFCreateMemoryBuffer(bytes)?;
-            let mut to = std::ptr::null_mut();
-            buffer.Lock(&mut to, None, None)?;
-            std::ptr::copy_nonoverlapping(samples.as_ptr().cast::<u8>(), to, bytes as usize);
-            buffer.Unlock()?;
-            buffer.SetCurrentLength(bytes)?;
-            self.sample(self.sound, &buffer, at, length)
-        }
+        let buffer = in_memory(samples)?;
+        // SAFETY: a sample of our own buffer.
+        unsafe { self.sample(self.sound, &buffer, at, length) }
     }
 
     /// A picture already in the video's colours (NV12).
@@ -732,6 +768,21 @@ impl Writer {
     pub(crate) fn finish(self) -> windows::core::Result<()> {
         // SAFETY: closes our own file; nothing is written afterwards.
         unsafe { self.sink.Finalize() }
+    }
+}
+
+/// A copy of `data` (plain numbers) as Media Foundation takes it.
+fn in_memory<T: Copy>(data: &[T]) -> windows::core::Result<IMFMediaBuffer> {
+    let bytes = std::mem::size_of_val(data) as u32;
+    // SAFETY: (whole block) the buffer is as long as what is copied into it.
+    unsafe {
+        let buffer = MFCreateMemoryBuffer(bytes)?;
+        let mut to = std::ptr::null_mut();
+        buffer.Lock(&mut to, None, None)?;
+        std::ptr::copy_nonoverlapping(data.as_ptr().cast::<u8>(), to, bytes as usize);
+        buffer.Unlock()?;
+        buffer.SetCurrentLength(bytes)?;
+        Ok(buffer)
     }
 }
 
@@ -939,14 +990,15 @@ mod tests {
         assert!(bytes.windows(4).any(|w| w == b"moov"), "closed, so it plays");
     }
 
-    /// Ten blank pictures of `size` as a film.
-    fn film(file: &Path, (w, h): (u32, u32), card: bool) -> windows::core::Result<()> {
+    const RED: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
+
+    /// Ten red pictures of `size` as a film.
+    fn film(device: Device, file: &Path, (w, h): (u32, u32), card: bool) -> windows::core::Result<()> {
         crate::system::com_init_mta();
         media_foundation()?;
-        let device = Device::new().unwrap();
         let writer = Writer::with(&device, file, (w, h), card)?;
         let area = Area::new(0, 0, w as i32, h as i32);
-        let scaler = Scaler::new(&device, area, (w, h))?;
+        let scaler = Scaler::new(&device, area, (w, h));
         let about = D3D11_TEXTURE2D_DESC {
             Width: w,
             Height: h,
@@ -958,8 +1010,15 @@ mod tests {
             ..Default::default()
         };
         let mut shown = None;
-        // SAFETY: a creation call with our description.
-        unsafe { device.d3d.CreateTexture2D(&about, None, Some(&mut shown)) }?;
+        // SAFETY: (whole block) our own texture, filled with one colour.
+        unsafe {
+            device.d3d.CreateTexture2D(&about, None, Some(&mut shown))?;
+            let mut view = None;
+            device
+                .d3d
+                .CreateRenderTargetView(shown.as_ref().unwrap(), None, Some(&mut view))?;
+            device.context.ClearRenderTargetView(view.as_ref().unwrap(), &RED);
+        }
         let size = SizeInt32 {
             Width: w as i32,
             Height: h as i32,
@@ -976,9 +1035,30 @@ mod tests {
     fn windows_encodes_when_the_card_does_not() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("w.mp4");
-        film(&path, (320, 240), false).unwrap();
+        film(Device::new().unwrap(), &path, (320, 240), false).unwrap();
         let bytes = std::fs::read(path).unwrap();
         assert!(bytes.windows(4).any(|w| w == b"moov"), "closed, so it plays");
+    }
+
+    /// A computer without a graphics card, or a virtual one.
+    #[test]
+    fn a_computer_without_a_graphics_card_makes_a_film_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("w.mp4");
+        let d = Device::without_card().unwrap();
+        assert!(!d.has_video());
+        film(d, &path, (320, 240), true).unwrap();
+        let mut played = crate::film::Film::open(&path, |_| {}).unwrap();
+        let started = std::time::Instant::now();
+        let p = loop {
+            if let Some(p) = played.picture((16, 12)) {
+                break p;
+            }
+            assert!(started.elapsed() < PATIENCE, "no picture");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let middle = &p.px[(6 * 16 + 8) * 4..][..3];
+        assert!(middle[0] < 12 && middle[1] < 12 && middle[2] > 243, "red: {middle:?}");
     }
 
     #[test]

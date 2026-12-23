@@ -16,7 +16,7 @@ use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Win32::Devices::Display::*;
 use windows::Win32::Foundation::HMODULE;
-use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
+use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
 use windows::Win32::Graphics::Dxgi::{IDXGIDevice, IDXGIOutput6};
@@ -55,10 +55,22 @@ pub struct Device {
 
 impl Device {
     pub fn new() -> std::io::Result<Device> {
+        Device::of(D3D_DRIVER_TYPE_HARDWARE, D3D11_CREATE_DEVICE_VIDEO_SUPPORT)
+            .or_else(|_| Device::of(D3D_DRIVER_TYPE_HARDWARE, D3D11_CREATE_DEVICE_FLAG(0)))
+            .or_else(|_| Device::without_card())
+    }
+
+    /// Windows' own drawing in place of a graphics card's: slower, and without its video
+    /// parts, which it refuses to be asked for.
+    pub(crate) fn without_card() -> std::io::Result<Device> {
+        Device::of(D3D_DRIVER_TYPE_WARP, D3D11_CREATE_DEVICE_FLAG(0))
+    }
+
+    fn of(kind: D3D_DRIVER_TYPE, more: D3D11_CREATE_DEVICE_FLAG) -> std::io::Result<Device> {
         crate::system::keep_mta();
-        let make = |kind| {
+        let make = || {
             let (mut device, mut context) = (None, None);
-            let flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+            let flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | more;
             // SAFETY: a plain creation call with valid out pointers.
             unsafe {
                 D3D11CreateDevice(
@@ -75,15 +87,18 @@ impl Device {
             }?;
             device.zip(context).ok_or_else(windows::core::Error::empty)
         };
-        let (d3d, context) = make(D3D_DRIVER_TYPE_HARDWARE)
-            .or_else(|_| make(D3D_DRIVER_TYPE_WARP))
-            .map_err(io_error)?;
+        let (d3d, context) = make().map_err(io_error)?;
         let dxgi: IDXGIDevice = d3d.cast().map_err(io_error)?;
         // SAFETY: wraps our own device.
         let winrt = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }
             .and_then(|i| i.cast())
             .map_err(io_error)?;
         Ok(Device { d3d, context, winrt })
+    }
+
+    /// Whether it prepares and encodes films.
+    pub(crate) fn has_video(&self) -> bool {
+        self.d3d.cast::<ID3D11VideoDevice>().is_ok()
     }
 
     /// What `source` shows now. `hdr` corrects an HDR monitor's colours (off: they come
