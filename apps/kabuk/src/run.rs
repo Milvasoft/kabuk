@@ -322,6 +322,9 @@ pub fn main(options: Run) -> i32 {
     drop(window);
     drop(state);
     restore::restore_file(&paths.state_file());
+    if code == exit::EMERGENCY {
+        restore::close_capture();
+    }
     drop(lock);
     tracing::info!(code, "stopped");
     code

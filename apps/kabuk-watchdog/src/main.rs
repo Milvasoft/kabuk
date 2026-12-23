@@ -147,6 +147,7 @@ fn run() -> i32 {
                     tracing::warn!(pid, "shell did not stop in time; terminated");
                 }
                 restore::restore_file(&paths.state_file());
+                restore::close_capture();
                 tracing::warn!("emergency stop done");
                 return exit::OK;
             }

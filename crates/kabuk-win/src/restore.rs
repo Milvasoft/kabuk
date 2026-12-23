@@ -3,11 +3,21 @@
 //! `kabuk --restore`. Idempotent: running it twice is harmless.
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use kabuk_core::state::{State, StateFile};
 
+use crate::process::Process;
 use crate::shell;
 use crate::window::Hwnd;
+
+/// The class of the windows screen capture covers every monitor with.
+pub const CAPTURE_CLASS: &str = "Kabuk.Capture";
+const CAPTURE_IMAGE: &str = "kabuk-capture.exe";
+/// How long they may take to close before their program is ended.
+const CAPTURE_GRACE: Duration = Duration::from_millis(400);
+/// How often their closing is looked for.
+const CAPTURE_POLL: Duration = Duration::from_millis(10);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Report {
@@ -35,6 +45,51 @@ pub struct Report {
     pub wallpaper_restored: bool,
     /// Windows' mode and accent colour came back (the system theme, D42).
     pub system_colors_restored: bool,
+}
+
+/// Takes screen capture's frozen picture off the monitors: it runs as a program of its own,
+/// so it outlives the shell, and covering every monitor it would keep the user from the
+/// desktop that was just brought back (found by trying it). A capture that does not answer
+/// is ended; its editor, player and recording windows are left alone.
+pub fn close_capture() {
+    close_covers(CAPTURE_CLASS, CAPTURE_IMAGE, CAPTURE_GRACE);
+}
+
+fn close_covers(class: &str, image: &str, grace: Duration) {
+    let covers = || -> Vec<Hwnd> {
+        let found = crate::window::find_windows_of_class(class);
+        found.into_iter().filter(|w| w.is_visible()).collect()
+    };
+    let asked = covers();
+    if asked.is_empty() {
+        return;
+    }
+    tracing::warn!(windows = asked.len(), "closing the screen capture");
+    for w in &asked {
+        w.close_async();
+    }
+    let until = Instant::now() + grace;
+    while !covers().is_empty() {
+        if Instant::now() < until {
+            std::thread::sleep(CAPTURE_POLL);
+            continue;
+        }
+        let mut pids: Vec<u32> = covers().into_iter().filter_map(Hwnd::pid).collect();
+        pids.sort_unstable();
+        pids.dedup();
+        for pid in pids {
+            let Ok(process) = Process::open(pid) else { continue };
+            if !process.image_name().is_some_and(|n| n.eq_ignore_ascii_case(image)) {
+                tracing::warn!(pid, "not the capture program; not touched");
+                continue;
+            }
+            tracing::warn!(pid, "the screen capture did not close in time; ended");
+            if let Err(e) = process.terminate(0) {
+                tracing::error!(pid, error = %e, "the screen capture was not ended");
+            }
+        }
+        return;
+    }
 }
 
 /// Undoes every change in `state`. Never blocks on other processes.
@@ -193,9 +248,64 @@ mod tests {
     //! Desktop-safe cases only (real hidden windows are covered by the integration
     //! tests): missing file, corrupt file moved aside, a corrupt file undone from the
     //! lasting copy, a recorded window that is gone, a recorded handle reused by another
-    //! process, pid cleared after restore.
+    //! process, pid cleared after restore; a capture's windows closed when they answer, and
+    //! another program's left alone when they do not.
     use super::*;
     use kabuk_core::state::HiddenWindow;
+
+    /// A visible window of `class`, off every monitor, on a thread of its own that answers
+    /// its messages for as long as `answers` is up, or never.
+    fn cover(class: &'static str, answers: bool) -> (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>) {
+        let (up, is_up) = std::sync::mpsc::channel();
+        let (end, ended) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let rect = crate::msgloop::PxRect {
+                x: -30_000,
+                y: -30_000,
+                w: 40,
+                h: 40,
+            };
+            let window = crate::msgloop::Window::input_surface(class, "cover", rect, |_| None).unwrap();
+            window.show();
+            up.send(()).unwrap();
+            if !answers {
+                let _ = ended.recv();
+                return;
+            }
+            while ended.try_recv().is_err() {
+                crate::msgloop::run_until(&[], Some(CAPTURE_POLL));
+            }
+        });
+        is_up.recv().unwrap();
+        (end, thread)
+    }
+
+    fn shown(class: &str) -> usize {
+        let found = crate::window::find_windows_of_class(class);
+        found.into_iter().filter(|w| w.is_visible()).count()
+    }
+
+    #[test]
+    fn a_capture_over_the_monitors_is_closed() {
+        const CLASS: &str = "Kabuk.Test.CoverAnswers";
+        close_covers(CLASS, "none.exe", CAPTURE_GRACE);
+        let (end, thread) = cover(CLASS, true);
+        assert_eq!(shown(CLASS), 1);
+        close_covers(CLASS, "none.exe", Duration::from_secs(5));
+        assert_eq!(shown(CLASS), 0);
+        let _ = end.send(());
+        thread.join().unwrap();
+    }
+
+    #[test]
+    fn a_window_of_another_program_that_does_not_answer_is_left() {
+        const CLASS: &str = "Kabuk.Test.CoverSilent";
+        let (end, thread) = cover(CLASS, false);
+        close_covers(CLASS, "none.exe", Duration::from_millis(50));
+        assert_eq!(shown(CLASS), 1);
+        end.send(()).unwrap();
+        thread.join().unwrap();
+    }
 
     #[test]
     fn missing_file_restores_nothing() {

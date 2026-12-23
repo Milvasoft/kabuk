@@ -18,6 +18,7 @@ pub fn main(common: &Common) -> i32 {
         common.state_dir.clone(),
     ) else {
         // Without a state directory only the taskbar can be brought back.
+        restore::close_capture();
         restore::undo_without_state();
         return exit::OK;
     };
@@ -35,6 +36,7 @@ pub fn main(common: &Common) -> i32 {
         }
         Err(err) => tracing::error!(error = %err, "emergency event unavailable"),
     }
+    restore::close_capture();
     kabuk_win::takeover::stop_running_shell(&paths, &instance);
 
     let i18n = text::i18n_for(config::load_file(&paths.config_file).ok().map(|l| l.config).as_ref());
