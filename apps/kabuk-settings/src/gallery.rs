@@ -205,10 +205,16 @@ mod tests {
         std::fs::create_dir_all(&previews).unwrap();
         let old = previews.join("wall-live-old-0000000000000000.jpg");
         std::fs::write(&old, b"x").unwrap();
+        // Waits as long as they keep coming: how fast they are drawn depends on what else
+        // the graphics card does.
         let all = |got: &Arc<Mutex<Vec<Value>>>, n: usize| {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-            while got.lock().unwrap().len() < n && std::time::Instant::now() < deadline {
+            let (mut seen, mut since) = (0, std::time::Instant::now());
+            while seen < n && since.elapsed() < std::time::Duration::from_secs(60) {
                 std::thread::sleep(std::time::Duration::from_millis(20));
+                let now = got.lock().unwrap().len();
+                if now > seen {
+                    (seen, since) = (now, std::time::Instant::now());
+                }
             }
             got.lock().unwrap().len()
         };
