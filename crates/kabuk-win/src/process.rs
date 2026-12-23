@@ -229,13 +229,16 @@ impl Process {
     /// Waits up to `grace` for the process to exit, then terminates it with `code`.
     /// Returns true if it exited by itself.
     pub fn stop(&self, grace: Duration, code: u32) -> bool {
+        /// Windows ends a terminated process a moment later, on a busy computer well after
+        /// a short grace: what the caller does next counts on it being gone.
+        const GONE: Duration = Duration::from_secs(5);
         if self.wait(Some(grace)) {
             return true;
         }
         if let Err(e) = self.terminate(code) {
             tracing::error!(pid = self.pid, error = %e, "terminate failed");
         }
-        self.wait(Some(grace));
+        self.wait(Some(GONE));
         false
     }
 }
