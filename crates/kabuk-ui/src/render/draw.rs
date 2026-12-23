@@ -10,7 +10,7 @@ use windows_numerics::{Matrix3x2, Vector2};
 
 use super::{Context, Gpu, Result};
 use crate::geom::{Rect, Scale};
-use crate::node::{Draw, IconSpec, Layout, Paint, Role};
+use crate::node::{Draw, IconSpec, ImageSpec, Layout, Paint, Role};
 use crate::svg::{self, Seg, Shape};
 
 /// The SVG stroke width of the icons in view-box units (`svg.i { stroke-width: 1.7 }`).
@@ -414,14 +414,7 @@ pub(crate) fn draw_layout(gpu: &Gpu, ctx: &ID2D1DeviceContext, brushes: &mut Bru
                 unsafe { ctx.DrawTextLayout(at, &text_layout, &default, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) };
             }
             Draw::Icon { rect, spec } => icon(gpu, &mut paints, rect.offset(ox, oy), spec)?,
-            Draw::Image { rect, spec } => image(
-                gpu,
-                ctx,
-                rect.offset(ox, oy),
-                spec.key,
-                spec.turn,
-                1.0 - palette.image_fade,
-            )?,
+            Draw::Image { rect, spec } => image(gpu, ctx, rect.offset(ox, oy), spec, 1.0 - palette.image_fade)?,
         }
     }
     Ok(())
@@ -491,8 +484,9 @@ pub(super) fn bitmap(gpu: &Gpu, ctx: &ID2D1DeviceContext, key: u64) -> Result<Op
 }
 
 /// A stored picture, scaled into `rect`; nothing when the key is unknown.
-fn image(gpu: &Gpu, ctx: &ID2D1DeviceContext, rect: Rect, key: u64, turn: f32, opacity: f32) -> Result<()> {
-    let Some(bitmap) = bitmap(gpu, ctx, key)? else {
+fn image(gpu: &Gpu, ctx: &ID2D1DeviceContext, rect: Rect, spec: &ImageSpec, opacity: f32) -> Result<()> {
+    let turn = spec.turn;
+    let Some(bitmap) = bitmap(gpu, ctx, spec.key)? else {
         return Ok(());
     };
     let (mut dpi_x, mut dpi_y) = (0.0f32, 0.0f32);
@@ -526,14 +520,44 @@ fn image(gpu: &Gpu, ctx: &ID2D1DeviceContext, rect: Rect, key: u64, turn: f32, o
         if let Some(t) = &turned {
             ctx.SetTransform(t);
         }
-        ctx.DrawBitmap(
-            &bitmap,
-            Some(&rect_f(rect)),
-            opacity,
-            D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
-            None,
-            None,
-        );
+        if spec.radius > 0.0 {
+            let size = bitmap.GetSize();
+            let brush = ctx
+                .CreateBitmapBrush(
+                    &bitmap,
+                    Some(&D2D1_BITMAP_BRUSH_PROPERTIES1 {
+                        extendModeX: D2D1_EXTEND_MODE_CLAMP,
+                        extendModeY: D2D1_EXTEND_MODE_CLAMP,
+                        interpolationMode: D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+                    }),
+                    Some(&D2D1_BRUSH_PROPERTIES {
+                        opacity,
+                        transform: Matrix3x2 {
+                            M11: rect.w / size.width,
+                            M22: rect.h / size.height,
+                            M31: rect.x,
+                            M32: rect.y,
+                            ..Matrix3x2::default()
+                        },
+                    }),
+                )
+                .ctx("picture brush")?;
+            let shape = D2D1_ROUNDED_RECT {
+                rect: rect_f(rect),
+                radiusX: spec.radius,
+                radiusY: spec.radius,
+            };
+            ctx.FillRoundedRectangle(&shape, &brush);
+        } else {
+            ctx.DrawBitmap(
+                &bitmap,
+                Some(&rect_f(rect)),
+                opacity,
+                D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+                None,
+                None,
+            );
+        }
         if turned.is_some() {
             ctx.SetTransform(&transform);
         }

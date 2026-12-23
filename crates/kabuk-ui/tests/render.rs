@@ -197,6 +197,25 @@ fn a_wide_picture_is_stretched_to_its_size() {
 /// The app grid's icons wiggle while it is edited (asked for by the user): a picture
 /// turned about its centre leaves its corners empty and keeps its middle; unturned, its
 /// corners are drawn.
+/// A picture on a rounded plate does not stick out of its corners.
+#[test]
+fn a_rounded_picture_leaves_its_corners_out() {
+    let g = gpu();
+    // A plain white 4 × 4 square.
+    g.images.set_sized(12, 4, 4, vec![255; 4 * 4 * 4]);
+    let node = Node::picture(12, 64.0, 32.0).rounded(12.0);
+    let l = layout(&node, Point::default(), &g.text);
+    let px = g
+        .render_pixels(&l, &palette(), Scale(1.0), 64, 32, Color::BLACK)
+        .unwrap();
+    for (x, y) in [(0, 0), (63, 0), (0, 31), (63, 31)] {
+        assert_eq!(px.at(x, y)[0], 0, "corner {x},{y}");
+    }
+    for (x, y) in [(32, 0), (0, 16), (32, 16), (63, 16), (32, 31)] {
+        assert_eq!(px.at(x, y)[0], 255, "{x},{y}");
+    }
+}
+
 #[test]
 fn a_turned_picture_turns_about_its_centre() {
     let g = gpu();

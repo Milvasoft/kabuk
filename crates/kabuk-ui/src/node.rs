@@ -131,6 +131,8 @@ pub struct ImageSpec {
     /// Turned about its centre by this many degrees (clockwise), as the app grid's icons
     /// wiggle while it is edited.
     pub turn: f32,
+    /// Its corners' radius (DIPs).
+    pub radius: f32,
 }
 
 /// Fill, optional border and corner radius of a box.
@@ -248,6 +250,7 @@ impl Node {
             size,
             height: size,
             turn: 0.0,
+            radius: 0.0,
         }))
     }
 
@@ -259,6 +262,14 @@ impl Node {
         self
     }
 
+    /// A picture with rounded corners (no effect on other nodes).
+    pub fn rounded(mut self, radius: f32) -> Node {
+        if let Kind::Image(spec) = &mut self.kind {
+            spec.radius = radius;
+        }
+        self
+    }
+
     /// A stored picture stretched to `w` × `h` DIPs (e.g. a blurred wallpaper).
     pub fn picture(key: u64, w: f32, h: f32) -> Node {
         Node::with_kind(Kind::Image(ImageSpec {
@@ -266,6 +277,7 @@ impl Node {
             size: w,
             height: h,
             turn: 0.0,
+            radius: 0.0,
         }))
     }
 
