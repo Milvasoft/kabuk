@@ -1,5 +1,7 @@
 //! What the launcher lists and what choosing an entry does (SPEC §2.5).
 
+use kabuk_core::ipc::CaptureWhat;
+
 /// The kind of an entry: its icon and its label on the right of the row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -50,17 +52,47 @@ pub enum SystemCommand {
     ScreenSaver,
     Restart,
     ShutDown,
+    /// Screen capture (DECISIONS D113), at once or after so many seconds.
+    Capture,
+    Capture3,
+    Capture5,
+    Capture10,
+    Record,
+    ExtractText,
+    PickColor,
 }
 
 impl SystemCommand {
-    pub const ALL: [SystemCommand; 6] = [
+    pub const ALL: [SystemCommand; 13] = [
         SystemCommand::Settings,
         SystemCommand::Lock,
         SystemCommand::Sleep,
         SystemCommand::ScreenSaver,
         SystemCommand::Restart,
         SystemCommand::ShutDown,
+        SystemCommand::Capture,
+        SystemCommand::Capture3,
+        SystemCommand::Capture5,
+        SystemCommand::Capture10,
+        SystemCommand::Record,
+        SystemCommand::ExtractText,
+        SystemCommand::PickColor,
     ];
+
+    /// What screen capture is asked for; `None` for the other commands.
+    pub fn capture(self) -> Option<CaptureWhat> {
+        let picture = |delay| Some(CaptureWhat::Picture { delay });
+        match self {
+            SystemCommand::Capture => picture(0),
+            SystemCommand::Capture3 => picture(3),
+            SystemCommand::Capture5 => picture(5),
+            SystemCommand::Capture10 => picture(10),
+            SystemCommand::Record => Some(CaptureWhat::Record),
+            SystemCommand::ExtractText => Some(CaptureWhat::Text),
+            SystemCommand::PickColor => Some(CaptureWhat::Color),
+            _ => None,
+        }
+    }
 
     /// Translation key of the command's title.
     pub fn title_key(self) -> &'static str {
@@ -71,6 +103,13 @@ impl SystemCommand {
             SystemCommand::ScreenSaver => "i-saver",
             SystemCommand::Restart => "launcher-restart",
             SystemCommand::ShutDown => "launcher-shutdown",
+            SystemCommand::Capture => "launcher-capture",
+            SystemCommand::Capture3 => "launcher-capture-3",
+            SystemCommand::Capture5 => "launcher-capture-5",
+            SystemCommand::Capture10 => "launcher-capture-10",
+            SystemCommand::Record => "launcher-record",
+            SystemCommand::ExtractText => "launcher-extract-text",
+            SystemCommand::PickColor => "launcher-pick-color",
         }
     }
 
@@ -81,6 +120,11 @@ impl SystemCommand {
             SystemCommand::Settings => "tile",
             SystemCommand::ScreenSaver => "app",
             SystemCommand::Sleep | SystemCommand::Restart | SystemCommand::ShutDown => "power",
+            SystemCommand::Capture => "crop",
+            SystemCommand::Capture3 | SystemCommand::Capture5 | SystemCommand::Capture10 => "clock",
+            SystemCommand::Record => "cam",
+            SystemCommand::ExtractText => "scan-text",
+            SystemCommand::PickColor => "picker",
         }
     }
 }

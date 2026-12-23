@@ -126,7 +126,7 @@ impl Shared {
             }
         };
         let scale = Scale(mon.dpi as f32 / kabuk_layout::desk::BASE_DPI as f32);
-        let groups = keys_card::groups(&self.config().shortcuts);
+        let groups = keys_card::groups(&self.config().shortcuts, self.config().capture.take_over);
         let node = keys_card::view(&groups, &self.i18n, self.look.style.text_scale, welcome);
         let layout = kabuk_ui::node::layout(&node, Point::default(), &self.gpu.text);
         let (w, h) = (

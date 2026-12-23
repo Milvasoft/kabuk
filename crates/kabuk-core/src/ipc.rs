@@ -56,6 +56,9 @@ pub enum Request {
     Overview,
     /// `saver`: start the screen saver now.
     Saver,
+    /// `capture [3|5|10]`, `record`, `extract-text`, `pick-color`: screen capture (PLAN
+    /// M24); a picture may wait that many seconds.
+    Capture(CaptureWhat),
     /// `apps`: open the grid of every app (DECISIONS D56).
     AppGrid,
     /// `keys`: show or hide the card of Kabuk's shortcuts (DECISIONS D61).
@@ -104,6 +107,7 @@ impl Request {
             | Request::Launcher
             | Request::Overview
             | Request::Saver
+            | Request::Capture(_)
             | Request::AppGrid
             | Request::KeysCard
             | Request::FocusBar
@@ -124,6 +128,7 @@ impl Request {
             Request::Launcher
                 | Request::Overview
                 | Request::AppGrid
+                | Request::Capture(_)
                 | Request::KeysCard
                 | Request::FocusBar
                 | Request::Panel(_)
@@ -134,6 +139,15 @@ impl Request {
     pub fn takes_long(&self) -> bool {
         matches!(self, Request::Desktops(DesktopsOp::Save(_)))
     }
+}
+
+/// What screen capture is asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaptureWhat {
+    Picture { delay: u32 },
+    Record,
+    Text,
+    Color,
 }
 
 /// How long a client waits for a command that [`Request::takes_long`].
@@ -209,6 +223,10 @@ pub const COMMANDS: &[&str] = &[
     "apps",
     "keys",
     "saver",
+    "capture",
+    "record",
+    "extract-text",
+    "pick-color",
     "tray",
     "panel",
     "profile",
@@ -372,6 +390,30 @@ pub fn parse(words: &[String]) -> Result<Request, IpcError> {
             takes(0, "no arguments")?;
             Request::Saver
         }
+        "capture" => {
+            const EXPECTED: &str = "nothing, or a delay of 3, 5 or 10 seconds";
+            let delay = match rest {
+                [] => 0,
+                [seconds] => seconds.parse().map_err(|_| one(EXPECTED))?,
+                _ => return Err(one(EXPECTED)),
+            };
+            if !crate::config::CAPTURE_DELAYS.contains(&delay) {
+                return Err(one(EXPECTED));
+            }
+            Request::Capture(CaptureWhat::Picture { delay })
+        }
+        "record" => {
+            takes(0, "no arguments")?;
+            Request::Capture(CaptureWhat::Record)
+        }
+        "extract-text" => {
+            takes(0, "no arguments")?;
+            Request::Capture(CaptureWhat::Text)
+        }
+        "pick-color" => {
+            takes(0, "no arguments")?;
+            Request::Capture(CaptureWhat::Color)
+        }
         "apps" => {
             takes(0, "no arguments")?;
             Request::AppGrid
@@ -528,6 +570,11 @@ mod tests {
         assert_eq!(p("launcher"), Ok(Request::Launcher));
         assert_eq!(p("overview"), Ok(Request::Overview));
         assert_eq!(p("saver"), Ok(Request::Saver));
+        assert_eq!(p("capture"), Ok(Request::Capture(CaptureWhat::Picture { delay: 0 })));
+        assert_eq!(p("capture 5"), Ok(Request::Capture(CaptureWhat::Picture { delay: 5 })));
+        for bad in ["capture 4", "capture x", "capture 3 5", "record now"] {
+            assert!(matches!(p(bad), Err(IpcError::BadArgs { .. })), "{bad}");
+        }
         assert_eq!(p("apps"), Ok(Request::AppGrid));
         assert_eq!(p("profile Kodlama gece"), Ok(Request::Profile("Kodlama gece".into())));
         assert!(matches!(p("profile"), Err(IpcError::BadArgs { .. })));
@@ -652,6 +699,9 @@ mod tests {
         ("next_tab", "group next"),
         ("overview", "overview"),
         ("start_saver", "saver"),
+        ("capture", "capture"),
+        ("record", "record"),
+        ("extract_text", "extract-text"),
         ("app_grid", "apps"),
         ("keys_card", "keys"),
         ("focus_bar", "tray"),
@@ -700,6 +750,7 @@ mod tests {
                             Request::Launcher
                                 | Request::Overview
                                 | Request::Saver
+                                | Request::Capture(_)
                                 | Request::AppGrid
                                 | Request::KeysCard
                                 | Request::FocusBar

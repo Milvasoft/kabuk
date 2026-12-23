@@ -118,6 +118,8 @@ pub use app_preview_host::MSG_TEST_APP_PREVIEW;
 pub use wallpaper_host::MSG_TEST_DRIFT;
 #[path = "bar_keys_host.rs"]
 mod bar_keys_host;
+#[path = "capture_host.rs"]
+pub mod capture_host;
 #[path = "keys_card_host.rs"]
 mod keys_card_host;
 pub use bar_keys_host::{MSG_FOCUS_BAR, MSG_TEST_BAR_KEYS};
@@ -138,6 +140,7 @@ pub use app_menu_host::{
     TEST_FLOAT_RULE as APP_MENU_FLOAT_RULE, TEST_OPEN as APP_MENU_OPEN, TEST_PIN as APP_MENU_PIN,
     TEST_TO_FRONT as APP_MENU_TO_FRONT,
 };
+pub use capture_host::MSG_CAPTURE;
 pub use keys_card_host::{MSG_OPEN_KEYS_CARD, MSG_TEST_KEYS_CARD};
 pub use media_card_host::MSG_TEST_MEDIA_CARD;
 pub use power_menu_host::MSG_TEST_POWER_MENU;
@@ -887,6 +890,7 @@ struct Shared {
     power_menu: Option<power_menu_host::PowerMenu>,
     /// The shortcut card's shortcuts, and the card while it shows (DECISIONS D61).
     keys_card: keys_card_host::KeysCardState,
+    capture: capture_host::CaptureState,
     /// The keyboard on the bar (Win+B; PLAN M19 U10).
     bar_keys: bar_keys_host::BarKeysState,
     /// The quick settings' shortcut, bound in game mode too (D107).
@@ -1226,6 +1230,7 @@ impl BarManager {
                 saver: saver_host::SaverState::default(),
                 power_menu: None,
                 keys_card: Default::default(),
+                capture: Default::default(),
                 bar_keys: Default::default(),
                 quick_hotkeys: Vec::new(),
                 media_card: None,
@@ -1342,6 +1347,7 @@ impl BarManager {
             timed("bind_overview_keys", || s.bind_overview_keys());
             timed("bind_saver_keys", || s.bind_saver_keys());
             timed("bind_keys_card_keys", || s.bind_keys_card_keys());
+            timed("bind_capture_keys", || s.bind_capture_keys());
             timed("bind_bar_keys", || s.bind_bar_keys());
             timed("bind_quick_keys", || s.bind_quick_keys());
             timed("schedule_greeting", || s.schedule_greeting());
@@ -2077,6 +2083,7 @@ impl Shared {
                 || self.saver_hotkey(m.wparam)
                 || self.app_grid_hotkey(m.wparam)
                 || self.keys_card_hotkey(m.wparam)
+                || self.capture_hotkey(m.wparam)
                 || self.bar_keys_hotkey(m.wparam)
                 || self.quick_keys_hotkey(m.wparam))
             .then_some(0),
@@ -2110,6 +2117,10 @@ impl Shared {
             }
             app_preview_host::MSG_APP_PREVIEW_FRAME => {
                 self.app_preview_frame();
+                Some(0)
+            }
+            MSG_CAPTURE => {
+                self.capture_asked(m.wparam);
                 Some(0)
             }
             MSG_START_SAVER => {
@@ -2730,6 +2741,18 @@ impl Shared {
         }
         if before.shortcuts.keys_card != after.shortcuts.keys_card {
             self.bind_keys_card_keys();
+        }
+        let captures = |c: &kabuk_core::config::Config| {
+            let s = &c.shortcuts;
+            (
+                s.capture.clone(),
+                s.record.clone(),
+                s.extract_text.clone(),
+                c.capture.take_over,
+            )
+        };
+        if captures(&before) != captures(&after) {
+            self.bind_capture_keys();
         }
         if before.shortcuts.focus_bar != after.shortcuts.focus_bar {
             self.bind_bar_keys();

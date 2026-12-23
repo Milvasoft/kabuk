@@ -581,6 +581,7 @@ mod tests {
         assert_eq!(c.len(), SystemCommand::ALL.len());
         assert_eq!(c[0].title, "Kabuk ayarları");
         assert_eq!(c[1].title, "Ekranı kilitle");
+        assert!(c.iter().any(|i| i.title == "Yeni ekran görüntüsü"));
         assert!(commands(&I18n::new(Lang::En)).iter().any(|i| i.title == "Shut down"));
     }
 }

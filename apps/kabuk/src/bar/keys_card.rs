@@ -9,6 +9,8 @@ use kabuk_i18n::I18n;
 use kabuk_ui::geom::Insets;
 use kabuk_ui::node::{Align, FontRole, Node, Paint, Role, Span, TextSpec};
 
+use super::manager::capture_host::shown;
+
 /// The card's sizes (DIPs): its padding, corners, the space between its groups, between
 /// a group's words and its keys, a row's height, the title's, the words' and the keys'
 /// text, a key cap's padding and corners, and the space between the card's parts.
@@ -72,8 +74,9 @@ fn arrows(lists: [&[String]; 4]) -> String {
         .join("  ")
 }
 
-/// The card's groups, each a title's key and its rows, as `s` binds them.
-pub fn groups(s: &Shortcuts) -> Vec<(&'static str, Vec<Row>)> {
+/// The card's groups, each a title's key and its rows, as `s` binds them; with
+/// `take_over`, Windows' own capture shortcuts are Kabuk's.
+pub fn groups(s: &Shortcuts, take_over: bool) -> Vec<(&'static str, Vec<Row>)> {
     let row = |label, keys: String| Row { label, keys };
     vec![
         (
@@ -111,6 +114,9 @@ pub fn groups(s: &Shortcuts) -> Vec<(&'static str, Vec<Row>)> {
                 row("set-key-launcher", first(&s.launcher)),
                 row("set-key-app-grid", first(&s.app_grid)),
                 row("set-key-dropdown", first(&s.dropdown)),
+                row("set-key-capture", shown(&s.capture, take_over)),
+                row("set-key-record", shown(&s.record, take_over)),
+                row("set-key-extract-text", shown(&s.extract_text, take_over)),
                 row("set-key-start-saver", first(&s.start_saver)),
                 row("set-key-quick-settings", first(&s.quick_settings)),
                 row("set-key-keys-card", first(&s.keys_card)),
@@ -179,13 +185,13 @@ pub fn view(groups: &[(&'static str, Vec<Row>)], i18n: &I18n, text_scale: f32, w
         .iter()
         .map(|(title, rows)| {
             // The words in one column, their keys in the next, row by row.
-            let shown: Vec<&Row> = rows.iter().filter(|r| !r.keys.is_empty()).collect();
+            let bound: Vec<&Row> = rows.iter().filter(|r| !r.keys.is_empty()).collect();
             let line = |n: Node| Node::row(vec![n]).align(Align::Center).size(None, Some(ROW_HEIGHT));
-            let words = shown
+            let words = bound
                 .iter()
                 .map(|r| line(text(i18n.tr(r.label), Role::Fg, LABEL * text_scale, 400)))
                 .collect();
-            let keys = shown.iter().map(|r| line(cap(&r.keys, text_scale))).collect();
+            let keys = bound.iter().map(|r| line(cap(&r.keys, text_scale))).collect();
             Node::column(vec![
                 text(i18n.tr(title), Role::Accent, LABEL * text_scale, 600),
                 Node::row(vec![
@@ -246,7 +252,7 @@ mod tests {
 
     #[test]
     fn the_defaults_fill_the_card() {
-        let g = groups(&Shortcuts::default());
+        let g = groups(&Shortcuts::default(), true);
         let all: Vec<&Row> = g.iter().flat_map(|(_, r)| r).collect();
         let keys = |label: &str| all.iter().find(|r| r.label == label).map(|r| r.keys.clone());
         assert_eq!(
@@ -261,7 +267,10 @@ mod tests {
         assert_eq!(keys("set-key-app-grid").as_deref(), Some("Win+Shift+A"));
         assert_eq!(keys("set-key-keys-card").as_deref(), Some("Win+F1"));
         // PLAN M19 U20: the card left these out.
-        assert_eq!(keys("set-key-next-tab").as_deref(), Some("Win+Shift+T"));
+        assert_eq!(keys("set-key-next-tab").as_deref(), Some("Win+Shift+Tab"));
+        // D113: Windows' capture shortcuts are Kabuk's.
+        assert_eq!(keys("set-key-capture").as_deref(), Some("Win+Shift+S"));
+        assert_eq!(keys("set-key-extract-text").as_deref(), Some("Win+Shift+T"));
         assert_eq!(keys("set-key-to-scratchpad").as_deref(), Some("Win+Shift+Z"));
         assert_eq!(keys("set-key-dropdown").as_deref(), Some("Win+Enter"));
         // D107: the quick settings, also over a game.
@@ -294,7 +303,7 @@ mod tests {
             toggle_group: Vec::new(),
             ..Shortcuts::default()
         };
-        let g = groups(&s);
+        let g = groups(&s, true);
         let t = texts(&view(&g, &I18n::new(Lang::En), 1.0, false));
         assert!(!t.contains(&I18n::new(Lang::En).tr("set-key-toggle-group")));
     }
@@ -303,7 +312,7 @@ mod tests {
     fn every_word_is_there_in_both_languages() {
         for lang in [Lang::Tr, Lang::En] {
             let i18n = I18n::new(lang);
-            let g = groups(&Shortcuts::default());
+            let g = groups(&Shortcuts::default(), true);
             for key in g
                 .iter()
                 .flat_map(|(t, rows)| std::iter::once(*t).chain(rows.iter().map(|r| r.label)))

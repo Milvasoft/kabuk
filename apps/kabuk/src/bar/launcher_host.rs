@@ -638,6 +638,10 @@ impl Shared {
                 }
             }
             Target::Command(c) => {
+                if let Some(what) = c.capture() {
+                    self.capture_now(what);
+                    return;
+                }
                 let r = match c {
                     SystemCommand::Settings => self.open_settings(),
                     SystemCommand::Lock => kabuk_win::power::lock(),
@@ -650,6 +654,7 @@ impl Shared {
                     }
                     SystemCommand::Restart => kabuk_win::power::restart(false),
                     SystemCommand::ShutDown => kabuk_win::power::restart(true),
+                    _ => Ok(()),
                 };
                 if let Err(e) = r {
                     tracing::warn!(command = ?c, error = %e, "command failed");

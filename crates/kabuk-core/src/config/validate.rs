@@ -94,6 +94,21 @@ pub fn validate(config: &Config) -> Vec<(KeyPath, Problem)> {
         );
     }
 
+    // screen capture
+    let border = &config.capture.border_color;
+    if parse_hex_color(border).is_none() {
+        push(
+            KeyPath::of(&["capture", "border_color"]),
+            Problem::InvalidColor(border.clone()),
+        );
+    }
+    range(
+        &mut push,
+        &["capture", "border_width"],
+        config.capture.border_width,
+        BORDER_WIDTH_RANGE,
+    );
+
     // windows
     let win = &config.windows;
     range(&mut push, &["windows", "workspaces"], win.workspaces, WORKSPACE_RANGE);
@@ -284,7 +299,7 @@ fn shortcuts(push: &mut impl FnMut(KeyPath, Problem), s: &Shortcuts, workspaces:
         }
     };
 
-    let lists: [(&str, &Vec<String>); 23] = [
+    let lists: [(&str, &Vec<String>); 26] = [
         ("launcher", &s.launcher),
         ("overview", &s.overview),
         ("start_saver", &s.start_saver),
@@ -308,6 +323,9 @@ fn shortcuts(push: &mut impl FnMut(KeyPath, Problem), s: &Shortcuts, workspaces:
         ("to_scratchpad", &s.to_scratchpad),
         ("toggle_group", &s.toggle_group),
         ("next_tab", &s.next_tab),
+        ("capture", &s.capture),
+        ("record", &s.record),
+        ("extract_text", &s.extract_text),
     ];
     for (name, list) in lists {
         for (i, text) in list.iter().enumerate() {

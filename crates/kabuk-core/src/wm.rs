@@ -529,10 +529,10 @@ mod tests {
         assert_eq!(find("Win+Z"), Some(Action::ToggleScratchpad));
         assert_eq!(find("Win+Shift+Z"), Some(Action::ToScratchpad));
         assert_eq!(find("Win+T"), Some(Action::ToggleGroup));
-        assert_eq!(find("Win+Shift+T"), Some(Action::NextTab));
+        assert_eq!(find("Win+Shift+Tab"), Some(Action::NextTab));
         assert_eq!(find("Win+Enter"), Some(Action::Dropdown));
         // Windows' own that people use, and the input-language switch, stay Windows'.
-        for theirs in ["Win+E", "Win+V", "Win+Shift+S", "Win+Space", "Win+G", "Alt+Shift+H"] {
+        for theirs in ["Win+E", "Win+V", "Win+Space", "Win+G", "Alt+Shift+H"] {
             assert_eq!(find(theirs), None, "{theirs}");
         }
         // Every default can be bound (Win+L, for one, cannot).

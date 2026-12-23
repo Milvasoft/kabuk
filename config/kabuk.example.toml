@@ -204,7 +204,7 @@ cycle_layout = ["Win+Y"]
 toggle_scratchpad = ["Win+Z"]       # show or hide the hidden workspace
 to_scratchpad = ["Win+Shift+Z"]     # send the focused window there
 toggle_group = ["Win+T"]            # make the focused window a tabbed group, or break it up
-next_tab = ["Win+Shift+T"]          # show the group's next tab
+next_tab = ["Win+Shift+Tab"]        # show the group's next tab
 overview = ["Win+Tab"]              # every workspace at a glance
 start_saver = ["Win+Shift+L"]       # the screen saver now (the display off when none is chosen)
 app_grid = ["Win+Shift+A"]          # every app on a full-screen grid, as macOS's Launchpad
@@ -212,7 +212,36 @@ dropdown = ["Win+Enter"]            # the drop-down terminal, over every workspa
 keys_card = ["Win+F1"]              # the card of Kabuk's main shortcuts (it greets you on the first start)
 focus_bar = ["Win+B"]               # the keyboard on the bar's tray, as Windows' Win+B
 quick_settings = ["Win+Alt+S"]      # the quick settings, also over a full-screen game
+capture = ["Win+Shift+S", "PrtSc"]  # a screenshot; this and the two below are Windows' own, taken over
+record = ["Win+Shift+R"]            # a screen recording
+extract_text = ["Win+Shift+T"]      # copy text straight off the screen
 drag = "Alt"                      # held while dragging: left button moves, right button resizes
+
+# Screenshots and screen recordings.
+[capture]
+take_over = true          # Kabuk answers Windows' capture shortcuts; false: Windows does
+save_pictures = true      # each screenshot is saved by itself
+# pictures_folder = "D:\\Shots"   # unset: Pictures, Screenshots
+save_videos = true
+# videos_folder = "D:\\Clips"    # unset: Videos, Screen Recordings
+copy_changes = true       # a marked-up screenshot is copied again after each change
+copy_videos = true        # a recording is copied when it ends
+ask_pictures = true       # ask before unsaved changes are lost
+ask_videos = true
+several_windows = true    # each capture opens its own window
+border = false            # an outline on every screenshot
+border_color = "#808080"
+border_width = 1          # 1-20 px
+hdr = true                # correct an HDR monitor's colours
+scan_text = false         # look for text as soon as a screenshot opens
+hide_emails = true        # what the quick redaction covers
+hide_phones = true
+copy_text = false         # the text extractor copies without being asked
+join_lines = false        # and without line breaks
+microphone = false        # what a new recording takes
+system_sound = true
+pointer = true
+pinned = ["extract_text", "pick_color"]   # on the capture bar: extract_text, pick_color, scroll
 
 [language]
 language = "system"       # system, tr, en

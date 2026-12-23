@@ -925,3 +925,31 @@ fn the_dock_pushes_the_windows_or_lies_over_them() {
     let c = parse("schema = 1\n[bar]\ndock_over_windows = true\n").unwrap();
     assert!(c.config.bar.dock_over() && c.warnings.is_empty());
 }
+
+/// D113: the defaults screen capture took give way to what a file written before says, and
+/// a conflict the user makes themselves is still reported.
+#[test]
+fn new_capture_shortcuts_give_way_to_the_users_own() {
+    let s = parse("schema = 1\n[shortcuts]\nnext_tab = [\"Win+Shift+T\"]\nlauncher = [\"Win+Shift+S\"]\n")
+        .unwrap()
+        .config
+        .shortcuts;
+    assert_eq!(s.next_tab, ["Win+Shift+T"]);
+    assert!(s.extract_text.is_empty());
+    assert_eq!(s.capture, ["PrtSc"]);
+    assert_eq!(s.record, ["Win+Shift+R"]);
+    let s = parse("schema = 1\n[shortcuts]\noverview = [\"Win+Shift+Tab\"]\n")
+        .unwrap()
+        .config
+        .shortcuts;
+    assert!(s.next_tab.is_empty());
+    let both = "schema = 1\n[shortcuts]\nrecord = [\"PrtSc\"]\ncapture = [\"PrtSc\"]\n";
+    assert_eq!(errors(both).len(), 1);
+}
+
+#[test]
+fn a_capture_outline_has_a_colour_and_a_thickness() {
+    let e = errors("schema = 1\n[capture]\nborder_color = \"red\"\nborder_width = 21\n");
+    let paths: Vec<_> = e.iter().map(|e| e.path.clone()).collect();
+    assert_eq!(paths, [path("capture.border_color"), path("capture.border_width")]);
+}

@@ -27,6 +27,7 @@ pub struct Config {
     pub language: Language,
     pub oled: Oled,
     pub create: Create,
+    pub capture: Capture,
     pub system_theme: SystemTheme,
     pub hot_corners: HotCorners,
     pub dropdown: Dropdown,
@@ -250,6 +251,7 @@ impl Default for Config {
             language: Language::default(),
             oled: Oled::default(),
             create: Create::default(),
+            capture: Capture::default(),
             system_theme: SystemTheme::default(),
             hot_corners: HotCorners::default(),
             dropdown: Dropdown::default(),
@@ -1191,6 +1193,13 @@ pub struct Shortcuts {
     /// Opens the quick settings on the monitor in use, also over a full-screen game
     /// (DECISIONS D107).
     pub quick_settings: Vec<String>,
+    /// Takes a picture of the screen (PLAN M24, DECISIONS D113). This and the two below
+    /// are Windows' own, taken over while `capture.take_over` is on.
+    pub capture: Vec<String>,
+    /// Records the screen.
+    pub record: Vec<String>,
+    /// Copies text straight off the screen.
+    pub extract_text: Vec<String>,
     /// Held while dragging: left button moves, right button resizes.
     pub drag: String,
 }
@@ -1201,7 +1210,8 @@ fn chords(list: &[&str]) -> Vec<String> {
 
 impl Default for Shortcuts {
     /// On the Win key (DECISIONS D40), clear of Windows' own that people use (Win+L,
-    /// Win+E, Win+V, Win+Shift+S) and of the input-language switch (Win+Space, SPEC §6).
+    /// Win+E, Win+V) and of the input-language switch (Win+Space, SPEC §6); the screen
+    /// capture ones are Windows' and do the same (D113).
     fn default() -> Self {
         Shortcuts {
             launcher: chords(&["Win+R"]),
@@ -1221,7 +1231,7 @@ impl Default for Shortcuts {
             toggle_scratchpad: chords(&["Win+Z"]),
             to_scratchpad: chords(&["Win+Shift+Z"]),
             toggle_group: chords(&["Win+T"]),
-            next_tab: chords(&["Win+Shift+T"]),
+            next_tab: chords(&["Win+Shift+Tab"]),
             overview: chords(&["Win+Tab"]),
             start_saver: chords(&["Win+Shift+L"]),
             app_grid: chords(&["Win+Shift+A"]),
@@ -1229,7 +1239,102 @@ impl Default for Shortcuts {
             dropdown: chords(&["Win+Enter"]),
             focus_bar: chords(&["Win+B"]),
             quick_settings: chords(&["Win+Alt+S"]),
+            capture: chords(&["Win+Shift+S", "PrtSc"]),
+            record: chords(&["Win+Shift+R"]),
+            extract_text: chords(&["Win+Shift+T"]),
             drag: "Alt".into(),
+        }
+    }
+}
+
+// ---------------------------------------------------------------- screen capture
+
+/// `[capture]`: screenshots and screen recordings (PLAN M24, DECISIONS D113).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Capture {
+    /// Kabuk takes Windows' capture shortcuts; off, they are Windows' own again.
+    pub take_over: bool,
+    /// Each screenshot is saved by itself to `pictures_folder`.
+    pub save_pictures: bool,
+    /// Empty: Pictures › Screenshots.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub pictures_folder: String,
+    /// Each recording is saved by itself to `videos_folder`.
+    pub save_videos: bool,
+    /// Empty: Videos › Screen Recordings.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub videos_folder: String,
+    /// A screenshot goes to the clipboard again after each change of it.
+    pub copy_changes: bool,
+    /// A recording goes to the clipboard when it ends.
+    pub copy_videos: bool,
+    /// Asks before changes to a screenshot, or a recording, are lost.
+    pub ask_pictures: bool,
+    pub ask_videos: bool,
+    /// Each capture opens a window of its own.
+    pub several_windows: bool,
+    /// An outline on every screenshot, its colour (`#rrggbb`) and thickness in pixels.
+    pub border: bool,
+    pub border_color: String,
+    pub border_width: u32,
+    /// An HDR monitor's colours are corrected in screenshots.
+    pub hdr: bool,
+    /// Text in a screenshot is looked for as soon as it opens.
+    pub scan_text: bool,
+    /// What the quick redaction covers.
+    pub hide_emails: bool,
+    pub hide_phones: bool,
+    /// The text extractor copies what was selected without being asked, and without its
+    /// line breaks.
+    pub copy_text: bool,
+    pub join_lines: bool,
+    /// A new recording takes the microphone, what the computer plays, the mouse pointer.
+    pub microphone: bool,
+    pub system_sound: bool,
+    pub pointer: bool,
+    /// The capture bar's pinned tools.
+    pub pinned: Vec<CaptureTool>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptureTool {
+    ExtractText,
+    PickColor,
+    Scroll,
+}
+
+pub const BORDER_WIDTH_RANGE: (u32, u32) = (1, 20);
+/// The delays a capture can wait, in seconds.
+pub const CAPTURE_DELAYS: [u32; 4] = [0, 3, 5, 10];
+
+impl Default for Capture {
+    fn default() -> Self {
+        Capture {
+            take_over: true,
+            save_pictures: true,
+            pictures_folder: String::new(),
+            save_videos: true,
+            videos_folder: String::new(),
+            copy_changes: true,
+            copy_videos: true,
+            ask_pictures: true,
+            ask_videos: true,
+            several_windows: true,
+            border: false,
+            border_color: "#808080".into(),
+            border_width: 1,
+            hdr: true,
+            scan_text: false,
+            hide_emails: true,
+            hide_phones: true,
+            copy_text: false,
+            join_lines: false,
+            microphone: false,
+            system_sound: true,
+            pointer: true,
+            pinned: vec![CaptureTool::ExtractText, CaptureTool::PickColor],
         }
     }
 }

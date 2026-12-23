@@ -18,6 +18,8 @@ pub use error::{ConfigError, ConfigWarning, KeyPath, Location, Problem, Segment,
 pub use schema::*;
 pub use validate::parse_hex_color;
 
+use shortcut::Chord;
+
 /// A successfully parsed configuration and the warnings found on the way.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Loaded {
@@ -185,7 +187,7 @@ fn parse_with(source: &str, current: u32, migrations: &[Migration]) -> Result<Lo
 
     let doc = DeTable::parse(&text).map_err(|e| vec![syntax_error(&text, &e)])?;
     let mut unknown = Vec::new();
-    let config: Config = serde_ignored::deserialize(toml::Deserializer::from(doc), |path| {
+    let mut config: Config = serde_ignored::deserialize(toml::Deserializer::from(doc), |path| {
         unknown.push(path_from_ignored(&path));
     })
     .map_err(|e| {
@@ -209,6 +211,9 @@ fn parse_with(source: &str, current: u32, migrations: &[Migration]) -> Result<Lo
         });
     }
 
+    give_way(&mut config.shortcuts, |name| {
+        in_file(&root, &KeyPath::of(&["shortcuts", name]))
+    });
     let errors: Vec<ConfigError> = validate::validate(&config)
         .into_iter()
         .map(|(path, problem)| {
@@ -230,6 +235,54 @@ fn parse_with(source: &str, current: u32, migrations: &[Migration]) -> Result<Lo
         Ok(Loaded { config, warnings })
     } else {
         Err(errors)
+    }
+}
+
+/// Screen capture took over Windows' shortcuts (D113), which the user may have given to
+/// something else in a file written before: what they wrote stays, and the default that
+/// would conflict with it is left out instead of making their file invalid.
+fn give_way(s: &mut Shortcuts, written: impl Fn(&str) -> bool) {
+    let taken: Vec<Chord> = [
+        ("launcher", &s.launcher),
+        ("overview", &s.overview),
+        ("start_saver", &s.start_saver),
+        ("app_grid", &s.app_grid),
+        ("keys_card", &s.keys_card),
+        ("dropdown", &s.dropdown),
+        ("focus_bar", &s.focus_bar),
+        ("quick_settings", &s.quick_settings),
+        ("focus_left", &s.focus_left),
+        ("focus_down", &s.focus_down),
+        ("focus_up", &s.focus_up),
+        ("focus_right", &s.focus_right),
+        ("move_left", &s.move_left),
+        ("move_down", &s.move_down),
+        ("move_up", &s.move_up),
+        ("move_right", &s.move_right),
+        ("toggle_float", &s.toggle_float),
+        ("close_window", &s.close_window),
+        ("cycle_layout", &s.cycle_layout),
+        ("toggle_scratchpad", &s.toggle_scratchpad),
+        ("to_scratchpad", &s.to_scratchpad),
+        ("toggle_group", &s.toggle_group),
+        ("next_tab", &s.next_tab),
+        ("capture", &s.capture),
+        ("record", &s.record),
+        ("extract_text", &s.extract_text),
+    ]
+    .into_iter()
+    .filter(|(name, _)| written(name))
+    .flat_map(|(_, list)| list.iter().filter_map(|t| Chord::parse(t).ok()))
+    .collect();
+    for (name, list) in [
+        ("next_tab", &mut s.next_tab),
+        ("capture", &mut s.capture),
+        ("record", &mut s.record),
+        ("extract_text", &mut s.extract_text),
+    ] {
+        if !written(name) {
+            list.retain(|t| Chord::parse(t).is_ok_and(|c| !taken.contains(&c)));
+        }
     }
 }
 
