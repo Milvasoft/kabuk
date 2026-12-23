@@ -3,6 +3,7 @@
 //! (ARCHITECTURE §6). Drawing happens only when asked; the only motion is a
 //! surface's pose, played by the compositor ([`crate::motion`]).
 
+mod board;
 mod device;
 mod draw;
 mod fonts;
@@ -12,6 +13,7 @@ mod surface;
 mod text;
 mod wall;
 
+pub use board::{system_fonts, Along, Item, Words};
 pub use device::{Gpu, Images, Raster};
 pub use draw::{Palette, ICON_VIEWBOX};
 pub use fonts::FONT_FILES;

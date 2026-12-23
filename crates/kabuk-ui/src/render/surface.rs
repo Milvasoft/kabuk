@@ -96,6 +96,11 @@ impl WindowSurface {
         (self.width, self.height)
     }
 
+    /// What a drawing of the whole surface needs.
+    pub(super) fn parts(&mut self) -> (&IDCompositionSurface, &mut Brushes) {
+        (&self.surface, &mut self.brushes)
+    }
+
     /// Puts a wallpaper's frame (drawn into `canvas` by [`Gpu::draw_wall_frame`]) on the
     /// whole surface.
     pub fn draw_wall(&mut self, canvas: &super::WallCanvas) -> Result<()> {

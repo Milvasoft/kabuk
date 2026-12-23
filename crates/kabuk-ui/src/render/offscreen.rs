@@ -257,7 +257,7 @@ impl Gpu {
 
     /// A `width`×`height` canvas at `dpi` cleared to `background`, drawn by `draw`, read
     /// back as straight-alpha pixels.
-    fn offscreen(
+    pub(super) fn offscreen(
         &self,
         width: u32,
         height: u32,

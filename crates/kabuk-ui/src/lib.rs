@@ -8,4 +8,5 @@ pub mod icons;
 pub mod motion;
 pub mod node;
 pub mod render;
+pub mod skin;
 pub mod svg;

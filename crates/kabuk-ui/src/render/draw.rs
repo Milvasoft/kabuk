@@ -64,7 +64,7 @@ impl Palette {
     }
 }
 
-fn d2d_color(c: Color) -> D2D1_COLOR_F {
+pub(super) fn d2d_color(c: Color) -> D2D1_COLOR_F {
     D2D1_COLOR_F {
         r: f32::from(c.r) / 255.0,
         g: f32::from(c.g) / 255.0,
@@ -73,7 +73,7 @@ fn d2d_color(c: Color) -> D2D1_COLOR_F {
     }
 }
 
-fn rect_f(r: Rect) -> D2D_RECT_F {
+pub(super) fn rect_f(r: Rect) -> D2D_RECT_F {
     D2D_RECT_F {
         left: r.x,
         top: r.y,
@@ -470,10 +470,10 @@ fn panel(paints: &mut Paints, rect: Rect, paint: &Paint, scale: Scale) -> Result
     Ok(())
 }
 
-/// A stored picture, scaled into `rect`; nothing when the key is unknown.
-fn image(gpu: &Gpu, ctx: &ID2D1DeviceContext, rect: Rect, key: u64, turn: f32, opacity: f32) -> Result<()> {
+/// The bitmap of a stored picture; `None` when the key is unknown.
+pub(super) fn bitmap(gpu: &Gpu, ctx: &ID2D1DeviceContext, key: u64) -> Result<Option<ID2D1Bitmap1>> {
     use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
-    let made = gpu.images.bitmap(key, |(w, h), px| {
+    gpu.images.bitmap(key, |(w, h), px| {
         let props = D2D1_BITMAP_PROPERTIES1 {
             pixelFormat: D2D1_PIXEL_FORMAT {
                 format: DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -487,8 +487,14 @@ fn image(gpu: &Gpu, ctx: &ID2D1DeviceContext, rect: Rect, key: u64, turn: f32, o
         // SAFETY: `px` holds w × h × 4 bytes, read during the call only. The bitmap is
         // a resource of the device, so every context of the `Gpu` can draw it.
         unsafe { ctx.CreateBitmap(size, Some(px.as_ptr().cast()), w * 4, &props) }.ctx("image bitmap")
-    })?;
-    let Some(bitmap) = made else { return Ok(()) };
+    })
+}
+
+/// A stored picture, scaled into `rect`; nothing when the key is unknown.
+fn image(gpu: &Gpu, ctx: &ID2D1DeviceContext, rect: Rect, key: u64, turn: f32, opacity: f32) -> Result<()> {
+    let Some(bitmap) = bitmap(gpu, ctx, key)? else {
+        return Ok(());
+    };
     let (mut dpi_x, mut dpi_y) = (0.0f32, 0.0f32);
     // SAFETY: two valid out pointers.
     unsafe { ctx.GetDpi(&mut dpi_x, &mut dpi_y) };
@@ -583,7 +589,7 @@ fn icon(gpu: &Gpu, paints: &mut Paints, rect: Rect, spec: &IconSpec) -> Result<(
 }
 
 /// `a` then `b` (row-vector convention used by Direct2D).
-fn multiply(a: &Matrix3x2, b: &Matrix3x2) -> Matrix3x2 {
+pub(super) fn multiply(a: &Matrix3x2, b: &Matrix3x2) -> Matrix3x2 {
     Matrix3x2 {
         M11: a.M11 * b.M11 + a.M12 * b.M21,
         M12: a.M11 * b.M12 + a.M12 * b.M22,
