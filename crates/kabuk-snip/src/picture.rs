@@ -194,7 +194,7 @@ fn crossings(outline: &[(i32, i32)], y: f32) -> Vec<f32> {
         .filter_map(|i| {
             let (a, b) = (outline[i], outline[(i + 1) % outline.len()]);
             let (ay, by) = (a.1 as f32, b.1 as f32);
-            ((ay <= y) != (by <= y)).then(|| a.0 as f32 + (y - ay) / (by - ay) * (b.0 - a.0) as f32)
+            ((ay <= y) != (by <= y)).then_some(a.0 as f32 + (y - ay) / (by - ay) * (b.0 - a.0) as f32)
         })
         .collect();
     found.sort_by(f32::total_cmp);

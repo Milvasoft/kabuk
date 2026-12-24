@@ -32,7 +32,7 @@ pub fn cpu_percent(prev: CpuTimes, now: CpuTimes) -> Option<u32> {
 pub fn rate_mbs(prev: u64, now: u64, elapsed: Duration) -> Option<f64> {
     let bytes = now.checked_sub(prev)?;
     let secs = elapsed.as_secs_f64();
-    (secs > 0.0).then(|| bytes as f64 / secs / 1_000_000.0)
+    (secs > 0.0).then_some(bytes as f64 / secs / 1_000_000.0)
 }
 
 fn ft(t: FILETIME) -> u64 {
