@@ -15,6 +15,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use kabuk_core::instance::Instance;
+use kabuk_core::ipc::{pipe_name, request_line, Response};
 use windows::core::{HSTRING, PWSTR};
 use windows::Win32::Foundation::{
     LocalFree, ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_SEM_TIMEOUT, GENERIC_READ,
@@ -309,6 +311,21 @@ fn open(name: &str, timeout: Duration) -> std::io::Result<OwnedHandle> {
         }
         std::thread::sleep(RETRY);
     }
+}
+
+/// How long a client waits for a shell that is busy between two connections.
+pub const TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Has the shell running for `state_dir` carry out the command `words`; an error when
+/// there is none or it answers that it did not.
+pub fn tell_shell(state_dir: &std::path::Path, words: &[String]) -> std::io::Result<()> {
+    let name = pipe_name(&user_sid()?, Instance::for_state_dir(state_dir).id());
+    let line = request(&name, &request_line(words), TIMEOUT, |_| {})?;
+    let answer = Response::read(&line).map_err(std::io::Error::other)?;
+    if answer.ok {
+        return Ok(());
+    }
+    Err(std::io::Error::other(answer.error.unwrap_or_default()))
 }
 
 /// How long a client waits before trying a busy or briefly missing pipe again.

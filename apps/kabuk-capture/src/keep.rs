@@ -126,6 +126,16 @@ pub fn temporary(env: &Env, p: &Picture) -> Option<PathBuf> {
     Some(path)
 }
 
+/// `p` as a file of the bar's drawer, which clears it a day after it left.
+pub fn for_drawer(env: &Env, state_dir: &Path, p: &Picture) -> Option<PathBuf> {
+    let folder = kabuk_core::drawer::own_dir(state_dir);
+    let path = new_file(env, &folder, "cap-file-picture", Format::Png.extension());
+    let made = std::fs::create_dir_all(&folder).and_then(|()| save(p, &path, Format::Png));
+    made.map_err(|e| tracing::warn!(error = %e, "not kept for the drawer"))
+        .ok()?;
+    Some(path)
+}
+
 /// A new name in the temporary folder.
 pub fn temporary_file(env: &Env, prefix: &str, extension: &str) -> Option<PathBuf> {
     let folder = std::env::temp_dir().join(TEMPORARY);

@@ -247,6 +247,7 @@ pub fn main(options: Run) -> i32 {
         wm: manager.as_ref().map(WmHandle::link),
         bar: bars.as_ref().and_then(BarManager::control_window),
         tray: bars.as_ref().and_then(BarManager::tray_list),
+        drawer: bars.as_ref().and_then(BarManager::for_drawer),
         state: state.clone(),
         instance: instance.clone(),
         config_file: paths.config_file.clone(),

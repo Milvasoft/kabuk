@@ -990,6 +990,23 @@ impl App {
         }
     }
 
+    /// Puts a picture in the bar's drawer; one that was not saved is kept in the drawer's
+    /// own folder.
+    fn send_to_drawer(&self, picture: &Picture, file: Option<PathBuf>) -> bool {
+        let Some(dir) = &self.state_dir else { return false };
+        let file = file.filter(|f| f.exists());
+        let Some(file) = file.or_else(|| keep::for_drawer(&self.env, dir, picture)) else {
+            return false;
+        };
+        match kabuk_win::pipe::tell_shell(dir, &["drawer".into(), file.to_string_lossy().into_owned()]) {
+            Ok(()) => true,
+            Err(e) => {
+                tracing::warn!(error = %e, "not put in the drawer");
+                false
+            }
+        }
+    }
+
     fn trouble(&mut self, key: &str) {
         let what = self.env.tr(key);
         self.tell(About::Trouble(what));
@@ -1041,6 +1058,13 @@ impl App {
                 }
             }
             notice::Do::Share => return self.share_notice(),
+            notice::Do::Drawer => {
+                if let About::Picture { picture, file, .. } = about {
+                    if !self.send_to_drawer(&picture, file) {
+                        return self.trouble("cap-not-in-drawer");
+                    }
+                }
+            }
             notice::Do::Edit => {
                 if let About::Picture { picture, file, .. } = about {
                     self.edit(picture, file);

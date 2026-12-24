@@ -11,9 +11,9 @@ use kabuk_win::window::Hwnd;
 use serde_json::{json, Value};
 
 use crate::bar::manager::{
-    MSG_CAPTURE, MSG_FOCUS_BAR, MSG_OPEN_APP_GRID, MSG_OPEN_CALENDAR_PANEL, MSG_OPEN_KEYS_CARD, MSG_OPEN_LAUNCHER,
-    MSG_OPEN_NETWORK_PANEL, MSG_OPEN_OVERVIEW, MSG_OPEN_QUICK_PANEL, MSG_OPEN_VOLUME_PANEL, MSG_RELOAD, MSG_SET_QUIET,
-    MSG_STARTED_AGAIN, MSG_START_SAVER,
+    MSG_CAPTURE, MSG_FOCUS_BAR, MSG_FOR_DRAWER, MSG_OPEN_APP_GRID, MSG_OPEN_CALENDAR_PANEL, MSG_OPEN_KEYS_CARD,
+    MSG_OPEN_LAUNCHER, MSG_OPEN_NETWORK_PANEL, MSG_OPEN_OVERVIEW, MSG_OPEN_QUICK_PANEL, MSG_OPEN_VOLUME_PANEL,
+    MSG_RELOAD, MSG_SET_QUIET, MSG_STARTED_AGAIN, MSG_START_SAVER,
 };
 use crate::wm::{self, Command, SharedState, WmLink};
 
@@ -22,6 +22,7 @@ pub mod error {
     pub const NO_WM: &str = "ipc-error-no-wm";
     pub const NO_BAR: &str = "ipc-error-no-bar";
     pub const BAD_REQUEST: &str = "ipc-error-bad-request";
+    pub const NO_FILE: &str = "ipc-error-no-file";
 }
 
 /// What the commands reach.
@@ -31,6 +32,8 @@ pub struct Targets {
     pub bar: Option<Hwnd>,
     /// The tray icons the bars hold (`query tray`).
     pub tray: Option<std::sync::Arc<std::sync::Mutex<Vec<kabuk_core::tray::Icon>>>>,
+    /// Files on their way into the bar's drawer.
+    pub drawer: Option<std::sync::Arc<std::sync::Mutex<Vec<std::path::PathBuf>>>>,
     pub state: SharedState,
     pub instance: Instance,
     /// `kabuk.toml`, where the saved desktops are kept.
@@ -127,6 +130,16 @@ fn handle(line: &str, t: &Targets) -> Reply {
                 DesktopsOp::List => Response::with(saved::list(&t.config_file)),
             }
         }
+        Request::Drawer(file) => match &t.drawer {
+            Some(_) if !file.exists() => Response::failed(error::NO_FILE),
+            Some(waiting) => {
+                if let Ok(mut w) = waiting.lock() {
+                    w.push(file);
+                }
+                to_bar(MSG_FOR_DRAWER)
+            }
+            None => Response::failed(error::NO_BAR),
+        },
         Request::Quiet(on) => to_bar_with(MSG_SET_QUIET, crate::bar::manager::quiet_wparam(on)),
         Request::StartedAgain => to_bar(MSG_STARTED_AGAIN),
         Request::Query(kind) => Response::with(query(kind, t)),

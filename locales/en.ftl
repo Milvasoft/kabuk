@@ -18,7 +18,7 @@ cli-usage =
                                 dropdown, desktop, launcher, overview, apps, keys, saver, tray,
                                 capture [3|5|10], record, extract-text, pick-color,
                                 panel <quick|network|calendar|volume>, profile <name>,
-                                desktops <save|open|delete> <name>, desktops list, reload,
+                                desktops <save|open|delete> <name>, desktops list, drawer <file>, reload,
                                 query <state|windows|monitors|tray>, quiet <on|off|toggle>, restore
     Options:
       --state-dir <folder>    Folder for the state file and logs
@@ -38,6 +38,7 @@ cli-msg-unreadable = Kabuk's answer could not be read.
 ipc-error-no-wm = The window manager is off.
 ipc-error-no-bar = The bar is off.
 ipc-error-bad-request = The command was not understood.
+ipc-error-no-file = The file was not found.
 cli-error-debug-unavailable = { $flag } is only available in the test build.
 cli-restore-done =
     { $windows ->
@@ -887,6 +888,7 @@ cap-save-as = Save as
 cap-share = Share
 cap-edit = Edit
 cap-folder = Show in folder
+cap-drawer = Send to the drawer
 cap-done-both = Copied and saved
 cap-done-copied = Copied
 cap-done-saved = Saved
@@ -898,6 +900,7 @@ cap-no-capture = The screen could not be captured.
 cap-not-copied = Could not be copied.
 cap-not-saved = Could not be saved.
 cap-not-shared = Could not be shared.
+cap-not-in-drawer = Could not be put in the drawer.
 cap-not-opened = Could not be opened.
 cap-not-readable = This file could not be opened.
 cap-file-picture = Screenshot

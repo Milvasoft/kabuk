@@ -141,6 +141,7 @@ pub use app_menu_host::{
     TEST_TO_FRONT as APP_MENU_TO_FRONT,
 };
 pub use capture_host::MSG_CAPTURE;
+pub use drawer_host::MSG_FOR_DRAWER;
 pub use keys_card_host::{MSG_OPEN_KEYS_CARD, MSG_TEST_KEYS_CARD};
 pub use media_card_host::MSG_TEST_MEDIA_CARD;
 pub use power_menu_host::MSG_TEST_POWER_MENU;
@@ -1443,6 +1444,10 @@ impl BarManager {
     }
 
     /// The tray icons held, kept current, for `kabuk msg query tray`.
+    pub fn for_drawer(&self) -> Option<Arc<Mutex<Vec<PathBuf>>>> {
+        Some(self.shared.try_borrow().ok()?.drawer.sent.clone())
+    }
+
     pub fn tray_list(&self) -> Option<Arc<Mutex<Vec<Icon>>>> {
         Some(self.shared.try_borrow().ok()?.tray_list.clone())
     }
@@ -2146,6 +2151,10 @@ impl Shared {
             }
             appgrid_host::MSG_APP_GRID_PICTURES => {
                 self.app_grid_pictures_arrived();
+                Some(0)
+            }
+            MSG_FOR_DRAWER => {
+                self.sent_to_drawer();
                 Some(0)
             }
             drawer_host::MSG_DROPPED => {

@@ -2,8 +2,6 @@
 //! prints the answer (ARCHITECTURE §12). A query's JSON goes to standard output; errors
 //! go to standard error in the user's language.
 
-use std::time::Duration;
-
 use kabuk_core::cli::Common;
 use kabuk_core::config;
 use kabuk_core::instance::{exit, Instance};
@@ -12,9 +10,6 @@ use kabuk_core::paths::Paths;
 use kabuk_i18n::{I18n, Message};
 
 use crate::text;
-
-/// How long the client waits for a shell that is busy between two connections.
-const TIMEOUT: Duration = Duration::from_secs(2);
 
 fn parse_error(e: &IpcError) -> Message {
     match e {
@@ -35,14 +30,7 @@ fn fail(i18n: &I18n, message: &Message, code: i32) -> i32 {
 /// Sends `words` to the shell running for `paths` and says whether it answered that it
 /// did them (a second `kabuk` start tells the running one, PLAN M19 U20).
 pub fn tell_running(paths: &Paths, words: &[String]) -> bool {
-    let Ok(sid) = kabuk_win::pipe::user_sid() else {
-        return false;
-    };
-    let name = ipc::pipe_name(&sid, Instance::for_state_dir(&paths.state_dir).id());
-    kabuk_win::pipe::request(&name, &ipc::request_line(words), TIMEOUT, |_| {})
-        .ok()
-        .and_then(|line| Response::read(&line).ok())
-        .is_some_and(|r| r.ok)
+    kabuk_win::pipe::tell_shell(&paths.state_dir, words).is_ok()
 }
 
 pub fn main(common: &Common, words: &[String]) -> i32 {
@@ -77,7 +65,7 @@ pub fn main(common: &Common, words: &[String]) -> i32 {
     let wait = if request.takes_long() {
         ipc::LONG_ANSWER
     } else {
-        TIMEOUT
+        kabuk_win::pipe::TIMEOUT
     };
     let answer = kabuk_win::pipe::request(&name, &ipc::request_line(words), wait, |server| {
         // The launcher, a panel… take the keyboard: let the shell come to the front.

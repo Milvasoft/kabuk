@@ -60,6 +60,9 @@ const PASTE: Chord = Chord {
     key: Key::Letter('V'),
 };
 const PASTE_ID: i32 = 1;
+/// Files another program sent with `kabuk msg drawer` (a screenshot's notice) are in
+/// [`DrawerState::sent`].
+pub const MSG_FOR_DRAWER: u32 = msg::APP + 137;
 /// How long the mouse rests on the icon before the drawer opens, and how long it may be
 /// off both before it closes.
 const OPEN_AFTER: Duration = Duration::from_millis(150);
@@ -101,6 +104,8 @@ pub(super) struct DrawerState {
     opening: bool,
     /// Pasted pictures written to their files meanwhile.
     pasted: Arc<Mutex<Vec<PathBuf>>>,
+    /// Files sent to it by commands, until the control window takes them.
+    pub(super) sent: Arc<Mutex<Vec<PathBuf>>>,
     side: u32,
     panel: Option<Panel>,
     /// A drag that would be taken is over the icon.
@@ -242,12 +247,43 @@ impl Shared {
             self.drawer.back = true;
             return;
         }
+        self.take_into_drawer(files);
+    }
+
+    /// Files sent by a command go in at the bar of the monitor the mouse is on.
+    pub(super) fn sent_to_drawer(&mut self) {
+        let files = self
+            .drawer
+            .sent
+            .lock()
+            .map(|mut s| std::mem::take(&mut *s))
+            .unwrap_or_default();
+        if files.is_empty() {
+            return;
+        }
+        if self.drawer.panel.is_none() {
+            let mouse = kabuk_win::input::cursor_pos();
+            let on = |r: kabuk_core::state::Rect| {
+                mouse.is_some_and(|(x, y)| r.left <= x && x < r.right && r.top <= y && y < r.bottom)
+            };
+            self.drawer.bar = self.bars.iter().position(|b| on(b.monitor.rect)).unwrap_or(0);
+        }
+        self.take_into_drawer(files);
+    }
+
+    fn take_into_drawer(&mut self, files: Vec<PathBuf>) {
         tracing::info!(files = files.len(), "files put in the drawer");
         for f in &files {
             // It may be another file under the same name.
             self.drawer.pictures.forget(&source_of(f));
         }
         self.drawer.held.add(&files);
+        // Over a full-screen program the bar is away: the files are only put in.
+        let covered = |b: &super::Bar| self.game_devices.contains(&b.monitor.device);
+        if self.drawer.panel.is_none() && self.bars.get(self.drawer.bar).is_some_and(covered) {
+            self.drawer_changed();
+            return;
+        }
         if let Some(p) = self.drawer.panel.as_mut() {
             p.first = 0;
             p.selected = None;

@@ -72,6 +72,8 @@ pub enum Request {
     Profile(String),
     /// `desktops save|open|delete <name>` or `desktops list`: the saved desktops (D101).
     Desktops(DesktopsOp),
+    /// `drawer <file>`: put a file, by its whole path, in the bar's drawer (D112).
+    Drawer(std::path::PathBuf),
     /// `restore`: emergency stop and restore, as `kabuk --restore`.
     Restore,
     /// `quiet on|off|toggle`: Kabuk's do not disturb (PLAN M19 U20); `None` toggles.
@@ -114,6 +116,7 @@ impl Request {
             | Request::Panel(_)
             | Request::Profile(_)
             | Request::Desktops(_)
+            | Request::Drawer(_)
             | Request::Restore
             | Request::Quiet(_)
             | Request::StartedAgain => return None,
@@ -231,6 +234,7 @@ pub const COMMANDS: &[&str] = &[
     "panel",
     "profile",
     "desktops",
+    "drawer",
     "reload",
     "query",
     "quiet",
@@ -414,6 +418,14 @@ pub fn parse(words: &[String]) -> Result<Request, IpcError> {
             takes(0, "no arguments")?;
             Request::Capture(CaptureWhat::Color)
         }
+        "drawer" => {
+            // The shell has a current folder of its own, so only a whole path names a file.
+            let file = std::path::PathBuf::from(rest.join(" "));
+            if !file.is_absolute() {
+                return Err(one("a file's whole path"));
+            }
+            Request::Drawer(file)
+        }
         "apps" => {
             takes(0, "no arguments")?;
             Request::AppGrid
@@ -576,6 +588,12 @@ mod tests {
             assert!(matches!(p(bad), Err(IpcError::BadArgs { .. })), "{bad}");
         }
         assert_eq!(p("apps"), Ok(Request::AppGrid));
+        let file = r"C:\Resimler\Ekran görüntüsü 1.png";
+        assert_eq!(p(&format!("drawer {file}")), Ok(Request::Drawer(file.into())));
+        assert_eq!(parse(&["drawer".into(), file.into()]), Ok(Request::Drawer(file.into())));
+        for bad in ["drawer", "drawer a.png"] {
+            assert!(matches!(p(bad), Err(IpcError::BadArgs { .. })), "{bad}");
+        }
         assert_eq!(p("profile Kodlama gece"), Ok(Request::Profile("Kodlama gece".into())));
         assert!(matches!(p("profile"), Err(IpcError::BadArgs { .. })));
         assert_eq!(
@@ -791,6 +809,7 @@ mod tests {
             "tray",
             "panel quick",
             "profile Kodlama",
+            r"drawer C:\a.png",
             "restore",
             "quiet toggle",
             "started-again",

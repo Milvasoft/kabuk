@@ -18,7 +18,7 @@ cli-usage =
                                 dropdown, desktop, launcher, overview, apps, keys, saver, tray,
                                 capture [3|5|10], record, extract-text, pick-color,
                                 panel <quick|network|calendar|volume>, profile <ad>,
-                                desktops <save|open|delete> <ad>, desktops list, reload,
+                                desktops <save|open|delete> <ad>, desktops list, drawer <dosya>, reload,
                                 query <state|windows|monitors|tray>, quiet <on|off|toggle>, restore
     Seçenekler:
       --state-dir <klasör>    Durum dosyası ve log klasörü
@@ -38,6 +38,7 @@ cli-msg-unreadable = Kabuk'un yanıtı okunamadı.
 ipc-error-no-wm = Pencere yöneticisi kapalı.
 ipc-error-no-bar = Bar kapalı.
 ipc-error-bad-request = Komut anlaşılmadı.
+ipc-error-no-file = Dosya bulunamadı.
 cli-error-debug-unavailable = { $flag } yalnızca test sürümünde kullanılabilir.
 cli-restore-done =
     { $windows ->
@@ -883,6 +884,7 @@ cap-save-as = Farklı kaydet
 cap-share = Paylaş
 cap-edit = Düzenle
 cap-folder = Klasörde göster
+cap-drawer = Çekmeceye gönder
 cap-done-both = Kopyalandı ve kaydedildi
 cap-done-copied = Kopyalandı
 cap-done-saved = Kaydedildi
@@ -894,6 +896,7 @@ cap-no-capture = Ekran alınamadı.
 cap-not-copied = Kopyalanamadı.
 cap-not-saved = Kaydedilemedi.
 cap-not-shared = Paylaşılamadı.
+cap-not-in-drawer = Çekmeceye konulamadı.
 cap-not-opened = Açılamadı.
 cap-not-readable = Bu dosya açılamadı.
 cap-file-picture = Ekran görüntüsü

@@ -1114,3 +1114,35 @@ fn scratchpad_send_and_toggle_hide_and_show_the_window() {
     assert_eq!(sandbox.restore().0, 0);
     assert!(wait_until(SETTLE, || a.hwnd.is_visible()).is_some());
 }
+
+/// Asked for by the user: a screenshot's notice sends it to the bar's drawer. The file
+/// stays where it is; one that is not there is refused.
+#[test]
+fn a_file_sent_by_a_command_is_in_the_drawer() {
+    let sandbox = Sandbox::new();
+    std::fs::write(sandbox.config_file(), NO_GAME).unwrap();
+    let files = tempfile::tempdir().unwrap();
+    let file = files.path().join("Ekran görüntüsü 1.png");
+    std::fs::write(&file, "x").unwrap();
+    let _shell = sandbox.kabuk_with(&["--no-wm"]);
+    assert!(wait_until(STARTUP_TIMEOUT, || sandbox.log_lines("late start done") == 1).is_some());
+    let held = || kabuk_core::drawer::Drawer::load(sandbox.state_dir()).files;
+
+    let gone = files.path().join("yok.png");
+    assert_eq!(
+        msg(&sandbox, &["drawer", &gone.to_string_lossy()]).code,
+        exit::COMMAND_FAILED
+    );
+    let sent = msg(&sandbox, &["drawer", &file.to_string_lossy()]);
+    assert_eq!(sent.code, exit::OK, "{}", sent.stderr);
+    assert!(
+        wait_until(SETTLE, || held() == [file.clone()]).is_some(),
+        "{:?}",
+        held()
+    );
+    assert!(
+        wait_until(SETTLE, || sandbox.last_log_line(&["drawer opened"]).is_some()).is_some(),
+        "it was not seen going in"
+    );
+    assert!(file.exists());
+}

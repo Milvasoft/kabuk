@@ -32,6 +32,8 @@ pub enum Do {
     Edit,
     Share,
     Folder,
+    /// Into the bar's drawer (DECISIONS D112).
+    Drawer,
     Close,
 }
 
@@ -119,6 +121,18 @@ impl Notice {
     }
 }
 
+/// What can be done with a picture: its folder is shown only when it is `saved`, the
+/// drawer only when the bar has one.
+fn buttons(saved: bool, drawer: bool) -> Vec<(Do, &'static str, &'static str)> {
+    let all = [
+        (true, (Do::Edit, "pen", "cap-edit")),
+        (true, (Do::Share, "share", "cap-share")),
+        (drawer, (Do::Drawer, "drawer", "cap-drawer")),
+        (saved, (Do::Folder, "folder", "cap-folder")),
+    ];
+    all.into_iter().filter(|b| b.0).map(|b| b.1).collect()
+}
+
 fn build(env: &Env, c: &mut Controls<Do>, title: &str, about: &About, preview: Option<(u64, f32, f32)>) -> Node {
     let mut column = Vec::new();
     let close = Look {
@@ -157,17 +171,13 @@ fn build(env: &Env, c: &mut Controls<Do>, title: &str, about: &About, preview: O
         _ => {}
     }
     let mut row = vec![words(title, Role::Fg, TEXT * env.text_scale, 600).padding(Insets::symmetric(8.0, 0.0))];
-    let buttons: &[(Do, &'static str, &str)] = match about {
-        About::Picture { file, .. } => &[
-            (Do::Edit, "pen", "cap-edit"),
-            (Do::Share, "share", "cap-share"),
-            (Do::Folder, "folder", "cap-folder"),
-        ][..if file.is_some() { 3 } else { 2 }],
-        _ => &[],
+    let buttons = match about {
+        About::Picture { file, .. } => buttons(file.is_some(), env.config.bar.modules.drawer),
+        _ => Vec::new(),
     };
     for (a, icon, tip) in buttons {
         row.push(c.button(
-            a.clone(),
+            a,
             Look {
                 icon: Some(icon),
                 tip: env.tr(tip),
@@ -178,4 +188,19 @@ fn build(env: &Env, c: &mut Controls<Do>, title: &str, about: &About, preview: O
     row.push(c.button(Do::Close, close));
     column.push(group(row));
     panel(&env.style, Node::column(column).gap(8.0))
+}
+
+#[cfg(test)]
+mod tests {
+    //! Edge cases: a picture that was not saved, a bar without its drawer, both.
+    use super::*;
+
+    #[test]
+    fn a_picture_can_go_to_the_drawer_where_there_is_one() {
+        let shown = |saved, drawer| buttons(saved, drawer).into_iter().map(|b| b.0).collect::<Vec<_>>();
+        assert_eq!(shown(true, true), [Do::Edit, Do::Share, Do::Drawer, Do::Folder]);
+        assert_eq!(shown(false, true), [Do::Edit, Do::Share, Do::Drawer]);
+        assert_eq!(shown(true, false), [Do::Edit, Do::Share, Do::Folder]);
+        assert_eq!(shown(false, false), [Do::Edit, Do::Share]);
+    }
 }
