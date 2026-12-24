@@ -13,7 +13,9 @@
 //! window in front is on a monitor a full-screen program covers (game mode) every key
 //! passes, and on the other monitors the chords work as usual (SPEC §2.4). Where that
 //! program is something to watch and no game, the chords bound to work in games stay
-//! Kabuk's: Windows keeps some of them (Win+Shift+S) from being registered (D114).
+//! Kabuk's: Windows keeps some of them (Win+Shift+S) from being registered. Over a game
+//! the hook is on only while the Win key is held, for the same chords: raw input, which
+//! no program waits for, tells of that key, and the hook goes with it (D114).
 //!
 //! Settings' shortcut recorder takes the keys with a [`Capture`]: a hook of its own,
 //! installed when the recorder waits (so it is the newest and sees keys before Kabuk's
@@ -52,8 +54,8 @@ struct Binding {
     id: i32,
     mods: Mods,
     vk: u16,
-    /// Kabuk's over a video too.
-    over_video: bool,
+    /// Kabuk's over a full-screen program too.
+    in_games: bool,
 }
 
 /// The chords bound, as a snapshot the hook reads on every key without copying it
@@ -79,6 +81,13 @@ const ASKED_ON: u8 = 2;
 /// Thread messages of the hook thread: take the hook off, put it back.
 const MSG_UNHOOK: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 1;
 const MSG_REHOOK: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 2;
+
+/// Over a game: the Win key went down (the hook comes on), or it is no longer needed.
+const MSG_WIN_DOWN: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 3;
+const MSG_WIN_UP: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 4;
+/// A keyboard's HID usage page and usage.
+const KEYBOARD: (u16, u16) = (1, 6);
+const WATCH_CLASS: &str = "Kabuk.KeyWatch";
 
 /// A key event as the hook sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -237,9 +246,10 @@ fn decide_volume(event: Event, state: &mut KeyState) -> Option<Option<VolumeKey>
     }
 }
 
-/// [`decide_as`] for Kabuk's own chords; over a `video` only for those that work there.
-fn decide(event: Event, mods: Mods, bindings: &[Binding], video: bool, state: &mut KeyState) -> Outcome {
-    decide_as(event, mods, |b| !video || b.over_video, bindings, state, false)
+/// [`decide_as`] for Kabuk's own chords; `covered` by a full-screen program, only for
+/// those that work there.
+fn decide(event: Event, mods: Mods, bindings: &[Binding], covered: bool, state: &mut KeyState) -> Outcome {
+    decide_as(event, mods, |b| !covered || b.in_games, bindings, state, false)
 }
 
 /// The decision for one event, pure: `mods` are the modifiers held as it happens; while
@@ -353,9 +363,9 @@ thread_local! {
 enum Keys {
     /// Every chord of Kabuk's is taken.
     Kabuk,
-    /// Only those bound to work over a video.
+    /// Only those bound to work over a full-screen program.
     Video,
-    /// None: a game's.
+    /// The same, and the hook is on only while the Win key is held.
     Game,
 }
 
@@ -394,7 +404,8 @@ fn keys_now() -> Keys {
 
 /// Takes the hook off while a full-screen program is in front, and puts it back once it
 /// is not (D85, found by the user: games stuttered). With the hook on, Windows waits for
-/// Kabuk's answer to every key the game gets; off, the game's keys never reach Kabuk.
+/// Kabuk's answer to every key the game gets; off, the game's keys never wait for Kabuk; it comes on there only while the Win key is
+/// held (D114).
 /// The emergency exit stays: it is a hotkey Windows holds, not this hook's. Over a video it
 /// stays on for the few chords that work there (D114).
 fn update_hook() {
@@ -435,6 +446,79 @@ pub fn is_hooked() -> bool {
     HOOKED.load(Ordering::Relaxed)
 }
 
+/// Whether the hook, on over a game only for the Win key, is still needed after `event`:
+/// the key is held, or one that fired a chord is and its release must not reach the game.
+/// Windows' own state still has a key down while its release is told. Pure.
+fn still_needed(event: Event, win_down: bool, held: &HashSet<u16>) -> bool {
+    let up = |vk| event == Event::Up(vk);
+    let win = win_down && !matches!(event, Event::Up(vk) if is_win(vk));
+    win || held.iter().any(|k| !up(*k))
+}
+
+/// Has the hook go once this event over a game was the last it is there for.
+fn let_go_after(event: Event) {
+    use windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW;
+    let needed = STATE.with(|s| still_needed(event, mods_now().win, &s.borrow().held));
+    if !needed {
+        // SAFETY: a message to the hook thread of this process, which reads it in its loop.
+        let _ = unsafe { PostThreadMessageW(THREAD_ID.load(Ordering::Relaxed), MSG_WIN_UP, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+/// Tells the hook thread of every key while a game is in front (`true`), or no more:
+/// raw input, which reaches it after the game has the key and holds nothing up.
+fn watch_win(window: Option<HWND>) -> std::io::Result<()> {
+    use windows::Win32::UI::Input::{RegisterRawInputDevices, RAWINPUTDEVICE, RIDEV_INPUTSINK, RIDEV_REMOVE};
+    let device = RAWINPUTDEVICE {
+        usUsagePage: KEYBOARD.0,
+        usUsage: KEYBOARD.1,
+        dwFlags: if window.is_some() {
+            RIDEV_INPUTSINK
+        } else {
+            RIDEV_REMOVE
+        },
+        hwndTarget: window.unwrap_or_default(),
+    };
+    // SAFETY: one valid device and its size.
+    unsafe { RegisterRawInputDevices(&[device], std::mem::size_of::<RAWINPUTDEVICE>() as u32) }
+        .map_err(crate::sync::io_error)
+}
+
+/// Whether a `WM_INPUT` tells that the Win key went down.
+fn is_win_press(lparam: isize) -> bool {
+    use windows::Win32::UI::Input::{
+        GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTHEADER, RID_INPUT, RIM_TYPEKEYBOARD,
+    };
+    let mut input = RAWINPUT::default();
+    let mut size = std::mem::size_of::<RAWINPUT>() as u32;
+    // SAFETY: a buffer of the size told; a keyboard's input always fits in it.
+    let got = unsafe {
+        GetRawInputData(
+            HRAWINPUT(lparam as *mut _),
+            RID_INPUT,
+            Some(std::ptr::from_mut(&mut input).cast()),
+            &mut size,
+            std::mem::size_of::<RAWINPUTHEADER>() as u32,
+        )
+    };
+    if got == 0 || got == u32::MAX || input.header.dwType != RIM_TYPEKEYBOARD.0 {
+        return false;
+    }
+    // SAFETY: the type says that the keyboard's part is the one filled in.
+    let key = unsafe { input.data.keyboard };
+    is_win(key.VKey) && matches!(key.Message, WM_KEYDOWN | WM_SYSKEYDOWN)
+}
+
+/// Another part of Kabuk took the keyboard's raw input and gave it up (idle dimming):
+/// over a game the hook's thread asks for it again.
+pub(crate) fn watch_again() {
+    use windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW;
+    if ASKED.load(Ordering::Relaxed) == ASKED_OFF {
+        // SAFETY: a message to the hook thread of this process, which reads it in its loop.
+        let _ = unsafe { PostThreadMessageW(THREAD_ID.load(Ordering::Relaxed), MSG_UNHOOK, WPARAM(0), LPARAM(0)) };
+    }
+}
+
 unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let pass = || {
         // SAFETY: passes the event on with the arguments received.
@@ -444,9 +528,6 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
         return pass();
     }
     let keys = crate::msgloop::contain(Keys::Kabuk, keys_now);
-    if keys == Keys::Game {
-        return pass();
-    }
     // SAFETY: for WH_KEYBOARD_LL, lparam points to the event's KBDLLHOOKSTRUCT.
     let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
     let vk = u16::try_from(info.vkCode).unwrap_or(0);
@@ -458,6 +539,9 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
         WM_KEYUP | WM_SYSKEYUP => Event::Up(vk),
         _ => return pass(),
     };
+    if keys == Keys::Game {
+        crate::msgloop::contain((), || let_go_after(event));
+    }
     // Windows waits for this answer: the keys held are read once, and only when needed.
     let mut held = None;
     let mut mods = || *held.get_or_insert_with(mods_now);
@@ -482,7 +566,7 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
     let outcome = crate::msgloop::contain(Outcome::Pass, || {
         let bindings = bindings();
         let bound = bindings.as_deref().unwrap_or_default();
-        STATE.with(|s| decide(event, mods(), bound, keys == Keys::Video, &mut s.borrow_mut()))
+        STATE.with(|s| decide(event, mods(), bound, keys != Keys::Kabuk, &mut s.borrow_mut()))
     });
     match outcome {
         Outcome::Pass => pass(),
@@ -622,7 +706,7 @@ fn ensure_hook() -> Result<(), String> {
                 use windows::Win32::System::Threading::{
                     GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
                 };
-                use windows::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx;
+                use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, UnhookWindowsHookEx, WM_INPUT};
                 // Answered first: Windows waits for this hook on every key, and Kabuk runs
                 // below normal while a game is in front (D85).
                 // SAFETY: this thread's own pseudo-handle.
@@ -643,34 +727,80 @@ fn ensure_hook() -> Result<(), String> {
                 if !ok {
                     return;
                 }
+                // Gets the keyboard's raw input over a game.
+                let watcher = MessageWindow::new(WATCH_CLASS, "", |m| {
+                    if m.id == WM_INPUT && is_win_press(m.lparam) {
+                        // SAFETY: a message to this very thread.
+                        let _ = unsafe { PostThreadMessageW(GetCurrentThreadId(), MSG_WIN_DOWN, WPARAM(0), LPARAM(0)) };
+                    }
+                    // Windows cleans the input up itself.
+                    None
+                })
+                .map_err(|e| tracing::error!(error = %e, "no window for the Win key over games"))
+                .ok();
+                let put_on = || {
+                    // Keys let go while it was off are not held any more.
+                    STATE.with(|s| s.borrow_mut().held.retain(|k| down(VIRTUAL_KEY(*k))));
+                    // SAFETY: as above, on the thread that owns the hook.
+                    unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_key), None, 0) }
+                        .map_err(|e| tracing::error!(error = %e, "keyboard hook not put back"))
+                        .ok()
+                };
+                let take_off = |hook: &mut Option<_>| {
+                    let on = hook.take();
+                    if let Some(h) = on {
+                        // SAFETY: this thread's own hook, taken off once.
+                        let _ = unsafe { UnhookWindowsHookEx(h) };
+                    }
+                    on.is_some()
+                };
+                let watch = |on: bool| {
+                    let window = watcher.as_ref().map(|w| w.hwnd().raw());
+                    if let Err(e) = watch_win(window.filter(|_| on)) {
+                        // Taking it off when it was never on fails too.
+                        tracing::debug!(error = %e, on, "keyboard's raw input");
+                    }
+                };
                 let mut m = MSG::default();
                 // SAFETY: the standard message loop of this thread; the hook is taken off
                 // and put back only here, on the thread that owns it.
-                unsafe {
-                    while GetMessageW(&mut m, None, 0, 0).as_bool() {
-                        if m.hwnd.is_invalid() && m.message == MSG_UNHOOK {
-                            if let Some(h) = hook.take() {
-                                let _ = UnhookWindowsHookEx(h);
+                while unsafe { GetMessageW(&mut m, None, 0, 0) }.as_bool() {
+                    let own = m.hwnd.is_invalid();
+                    let over_game = !HOOKED.load(Ordering::Relaxed);
+                    match m.message {
+                        MSG_UNHOOK if own => {
+                            take_off(&mut hook);
+                            if !over_game {
                                 HOOKED.store(false, Ordering::Relaxed);
                                 tracing::info!("keyboard hook off: a full-screen program is in front");
                             }
-                            continue;
+                            watch(true);
                         }
-                        if m.hwnd.is_invalid() && m.message == MSG_REHOOK {
-                            if hook.is_none() {
-                                match SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_key), None, 0) {
-                                    Ok(h) => {
-                                        hook = Some(h);
-                                        HOOKED.store(true, Ordering::Relaxed);
-                                        tracing::info!("keyboard hook back");
-                                    }
-                                    Err(e) => tracing::error!(error = %e, "keyboard hook not put back"),
-                                }
+                        MSG_REHOOK if own => {
+                            watch(false);
+                            hook = hook.or_else(put_on);
+                            if hook.is_some() && over_game {
+                                HOOKED.store(true, Ordering::Relaxed);
+                                tracing::info!("keyboard hook back");
                             }
-                            continue;
                         }
-                        let _ = TranslateMessage(&m);
-                        DispatchMessageW(&m);
+                        // It may have been let go meanwhile: then nothing would take it off.
+                        MSG_WIN_DOWN if own => {
+                            if over_game && hook.is_none() && mods_now().win {
+                                hook = put_on();
+                                tracing::debug!("keyboard hook on while the Win key is held");
+                            }
+                        }
+                        MSG_WIN_UP if own => {
+                            if over_game && take_off(&mut hook) {
+                                tracing::debug!("keyboard hook off with the Win key");
+                            }
+                        }
+                        // SAFETY: a message just read.
+                        _ => unsafe {
+                            let _ = TranslateMessage(&m);
+                            DispatchMessageW(&m);
+                        },
                     }
                 }
             });
@@ -694,7 +824,7 @@ impl Shortcut {
         Shortcut::bind_as(window, id, chord, false)
     }
 
-    fn bind_as(window: &MessageWindow, id: i32, chord: Chord, over_video: bool) -> std::io::Result<Shortcut> {
+    fn bind_as(window: &MessageWindow, id: i32, chord: Chord, in_games: bool) -> std::io::Result<Shortcut> {
         ensure_hook().map_err(std::io::Error::other)?;
         let token = NEXT.fetch_add(1, Ordering::Relaxed);
         let binding = Binding {
@@ -703,7 +833,7 @@ impl Shortcut {
             id,
             mods: chord.mods,
             vk: virtual_key(chord.key).0,
-            over_video,
+            in_games,
         };
         change_bindings(|b| b.push(binding))?;
         Ok(Shortcut { token })
@@ -770,8 +900,8 @@ pub enum Bound {
 /// hook, which swallows the chord wherever it is on, and registered with Windows with the
 /// same id, which gets it while the hook lets every key pass over a full-screen program.
 /// The chord never reaches both, so it acts once. Windows' registration failing (another
-/// program has the chord, or Windows itself) leaves the hook's alone, which over a video
-/// still takes it (D114).
+/// program has the chord, or Windows itself) leaves the hook's alone, which over a video,
+/// and over a game for a chord with the Win key, still takes it (D114).
 pub fn bind_in_games(window: &MessageWindow, id: i32, chord: Chord) -> std::io::Result<Bound> {
     match bind_as(window, id, chord, true)? {
         Bound::Hook(s) => match crate::msgloop::HotKey::register(window, id, chord) {
@@ -790,8 +920,8 @@ pub fn bind(window: &MessageWindow, id: i32, chord: Chord) -> std::io::Result<Bo
     bind_as(window, id, chord, false)
 }
 
-fn bind_as(window: &MessageWindow, id: i32, chord: Chord, over_video: bool) -> std::io::Result<Bound> {
-    match Shortcut::bind_as(window, id, chord, over_video) {
+fn bind_as(window: &MessageWindow, id: i32, chord: Chord, in_games: bool) -> std::io::Result<Bound> {
+    match Shortcut::bind_as(window, id, chord, in_games) {
         Ok(s) => Ok(Bound::Hook(s)),
         Err(e) => {
             tracing::warn!(error = %e, "keyboard hook unavailable; shortcut registered with Windows");
@@ -886,7 +1016,7 @@ mod tests {
             id,
             mods,
             vk: virtual_key(key).0,
-            over_video: false,
+            in_games: false,
         }
     }
 
@@ -1113,6 +1243,60 @@ mod tests {
 
     /// Found by the user: Win+Shift+S over a video opened Windows' Snipping Tool.
     #[test]
+    fn over_a_game_the_hook_stays_until_the_chords_keys_are_up() {
+        let (win, s) = (VK_LWIN.0, virtual_key(Key::Letter('S')).0);
+        let held = |keys: &[u16]| keys.iter().copied().collect::<HashSet<u16>>();
+        assert!(still_needed(Event::Down(win), true, &held(&[])));
+        assert!(still_needed(Event::Down(s), true, &held(&[])));
+        // Windows still has the Win key down as it tells of its release.
+        assert!(!still_needed(Event::Up(win), true, &held(&[])));
+        assert!(still_needed(Event::Up(win), true, &held(&[s])), "S goes up after it");
+        assert!(!still_needed(Event::Up(s), false, &held(&[s])));
+        assert!(still_needed(Event::Up(s), true, &held(&[s])));
+        // Put on just as the key went up: the next key of the game's sees it off.
+        assert!(!still_needed(Event::Down(s), false, &held(&[])));
+    }
+
+    /// Idle dimming and the hook share the keyboard's raw input.
+    #[test]
+    fn the_win_key_is_watched_only_over_a_game() {
+        let _turn = PAUSE_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        if ensure_hook().is_err() {
+            println!("no keyboard hook on this desktop");
+            return;
+        }
+        let watched = || {
+            use windows::Win32::UI::Input::{GetRegisteredRawInputDevices, RAWINPUTDEVICE};
+            let mut list = [RAWINPUTDEVICE::default(); 8];
+            let mut n = list.len() as u32;
+            let size = std::mem::size_of::<RAWINPUTDEVICE>() as u32;
+            // SAFETY: a list of the length told.
+            let got = unsafe { GetRegisteredRawInputDevices(Some(list.as_mut_ptr()), &mut n, size) };
+            let got = if got == u32::MAX { 0 } else { got as usize };
+            list[..got].iter().any(|d| (d.usUsagePage, d.usUsage) == KEYBOARD)
+        };
+        let wait = |want: bool| {
+            let started = std::time::Instant::now();
+            while watched() != want && started.elapsed() < std::time::Duration::from_secs(2) {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            watched() == want
+        };
+        let front = front_monitor().unwrap_or(1);
+        set_paused_on(vec![(front, false)]);
+        assert!(wait(true), "not watched over a game");
+        // Idle dimming takes it and gives it up.
+        let w = MessageWindow::new("Kabuk.Test.Keyhook", "", |_| None).unwrap();
+        crate::idle::watch_input(w.hwnd(), true).unwrap();
+        crate::idle::watch_input(w.hwnd(), false).unwrap();
+        assert!(wait(true), "not watched again");
+        set_paused_on(vec![(front, true)]);
+        assert!(wait(false), "watched over a video");
+        set_paused_on(Vec::new());
+        assert!(wait(false));
+    }
+
+    #[test]
     fn over_a_video_only_the_chords_that_work_in_games_are_taken() {
         const VIDEO: bool = true;
         assert_eq!(keys_of(Some(1), &[(1, VIDEO)]), Keys::Video);
@@ -1124,7 +1308,7 @@ mod tests {
             "it may be the game's"
         );
         let capture = Binding {
-            over_video: true,
+            in_games: true,
             ..binding(WIN, Key::Letter('S'), 1)
         };
         let bound = [capture, binding(WIN, Key::Letter('D'), 2)];

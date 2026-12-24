@@ -137,7 +137,11 @@ pub fn watch_input(window: Hwnd, on: bool) -> std::io::Result<()> {
             u32::try_from(std::mem::size_of::<RAWINPUTDEVICE>()).unwrap_or_default(),
         )
     }
-    .map_err(io_error)
+    .map_err(io_error)?;
+    if !on {
+        crate::keyhook::watch_again();
+    }
+    Ok(())
 }
 
 #[cfg(test)]
