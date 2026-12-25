@@ -1,12 +1,12 @@
 //! A scrolling capture (PLAN M24): the wheel is turned over the chosen area and what
-//! comes into view is joined into one long picture. Moving the mouse, Esc, or the end of
-//! the content ends it.
+//! comes into view is joined into one long picture. Esc, taking the mouse out of the area,
+//! or the end of the content ends it.
 
 use std::time::{Duration, Instant};
 
 use kabuk_snip::picture::Picture;
 use kabuk_snip::select::Area;
-use kabuk_snip::stitch::{Step, Stitch};
+use kabuk_snip::stitch::{is_resting, Step, Stitch};
 use kabuk_ui::geom::Insets;
 use kabuk_ui::node::Role;
 use kabuk_win::capture::Watch;
@@ -19,22 +19,26 @@ use crate::popup::Popup;
 use crate::ui::{panel, words};
 
 pub const TICK: Duration = Duration::from_millis(40);
-/// Pictures looked at while the content still moves, before one is taken as it is.
-const SETTLES: u32 = 30;
-/// How long a program is given to answer the wheel, and the screen to give its first
-/// picture.
-const ANSWERS: Duration = Duration::from_millis(120);
+/// How long the content must stand still to be done gliding, and how long it is waited for
+/// at most.
+const CALM: Duration = Duration::from_millis(120);
+const LONGEST: Duration = Duration::from_millis(2000);
+/// How long a program is given to answer the wheel before nothing new is taken for the end,
+/// and the screen to give its first picture.
+const ANSWERS: Duration = Duration::from_millis(600);
 const FIRST: Duration = Duration::from_secs(2);
 /// How many times nothing new may come before it is the end.
-const ENDS: u32 = 3;
+const ENDS: u32 = 2;
+/// How many pictures in a row may not fit, each after a shorter turn than the one before.
+const TRIES: u32 = 3;
 /// How far a wheel's notch is taken to scroll until it is known, in DIPs, and the share of the area's height
 /// scrolled at once: the rest is what the pictures are joined by.
 const NOTCH: f32 = 120.0;
 const SHARE: f32 = 0.5;
 /// Notches turned at once at most.
 const MOST: i32 = 20;
-/// How far the mouse may be from where it was put before it counts as the user's.
-const NUDGE: i32 = 12;
+/// How long the hand that chose the area may go on moving: the mouse is put back meanwhile.
+const HAND: Duration = Duration::from_millis(1000);
 const EDGE: f32 = 16.0;
 const TEXT: f32 = 14.0;
 
@@ -43,12 +47,15 @@ pub struct Scroll {
     monitor: Monitor,
     area: Area,
     watch: Watch,
+    opened: Instant,
     turned: Instant,
     pace: Pace,
     stitch: Option<Stitch>,
     last: Option<Picture>,
-    moving: u32,
+    /// Since when the content stands still.
+    calm: Instant,
     nothing: u32,
+    lost: u32,
     notches: i32,
     /// The last picture jumped too far and the content was scrolled back.
     back: bool,
@@ -79,11 +86,13 @@ impl Scroll {
             area,
             stitch: None,
             last: None,
-            moving: 0,
+            calm: Instant::now(),
             nothing: 0,
+            lost: 0,
             notches: pace.notches(area.h),
             pace,
             watch,
+            opened: Instant::now(),
             turned: Instant::now(),
             back: false,
         };
@@ -99,8 +108,12 @@ impl Scroll {
         (self.area.x + self.area.w / 2, self.area.y + self.area.h / 2)
     }
 
+    fn rows(&self) -> u32 {
+        self.stitch.as_ref().map_or(0, Stitch::rows)
+    }
+
     pub fn draw(&mut self, env: &Env) {
-        let rows = self.stitch.as_ref().map_or(0, Stitch::rows);
+        let rows = self.rows();
         let text = env.tr_args("cap-scrolling", &[("n", rows.into())]);
         self.popup.draw(env, |_| {
             panel(
@@ -112,9 +125,12 @@ impl Scroll {
 
     /// Looks, and scrolls once more when the content rests; `true` when it is over.
     pub fn tick(&mut self, env: &Env) -> bool {
-        let (at, to) = (msgloop::mouse_at(), self.middle());
-        let moved = (at.0 - to.0).abs().max((at.1 - to.1).abs()) > NUDGE;
-        if moved || input::escape_pressed() {
+        let mouse = Mouse::of(self.area, msgloop::mouse_at(), self.opened.elapsed());
+        if mouse == Mouse::Settling {
+            msgloop::move_mouse(self.middle());
+        }
+        if mouse == Mouse::Left || input::escape_pressed() {
+            tracing::info!(?mouse, rows = self.rows(), "scrolling stopped");
             return true;
         }
         let part = Area {
@@ -123,32 +139,31 @@ impl Scroll {
             ..self.area
         };
         let seen = self.watch.newest().and_then(|p| p.cut(part));
-        let changed = seen.is_some() && seen != self.last;
-        if seen.is_some() {
-            self.last = seen;
+        if let Some(p) = seen {
+            if !self.last.as_ref().is_some_and(|l| is_resting(l, &p)) {
+                self.calm = Instant::now();
+            }
+            self.last = Some(p);
         }
-        // A page that glides is waited for, and one that is slow to answer the wheel.
-        if changed && self.moving < SETTLES {
-            self.moving += 1;
-            return false;
-        }
-        if self.turned.elapsed() < ANSWERS {
-            return false;
-        }
-        let Some(p) = self.last.clone() else {
+        let Some(p) = &self.last else {
             return self.turned.elapsed() >= FIRST;
         };
-        self.moving = 0;
+        let moved = self.stitch.as_ref().is_none_or(|s| s.has_moved(p));
+        if !is_done(self.turned.elapsed(), self.calm.elapsed(), moved) {
+            return false;
+        }
+        let p = p.clone();
         match &mut self.stitch {
             None => self.stitch = Some(Stitch::new(p)),
             Some(s) => {
                 let step = s.add(p);
-                tracing::debug!(?step, rows = s.rows(), notches = self.notches, "scrolled");
+                let rows = s.rows();
+                tracing::debug!(?step, rows, notches = self.notches, "scrolled");
                 match step {
-                    Step::Added(rows) => {
-                        self.nothing = 0;
+                    Step::Added(new) => {
+                        (self.nothing, self.lost) = (0, 0);
                         if !self.back {
-                            self.pace.learn(rows, self.notches);
+                            self.pace.learn(new, self.notches);
                             self.notches = self.pace.notches(self.area.h);
                         }
                     }
@@ -156,11 +171,15 @@ impl Scroll {
                     Step::Still if self.back => {}
                     Step::Still => self.nothing += 1,
                     Step::Lost => {
-                        self.nothing += 1;
+                        self.lost += 1;
                         self.back = true;
                         self.turn(self.notches);
                         self.notches = (self.notches / 2).max(1);
-                        return self.nothing >= ENDS;
+                        let over = self.lost >= TRIES;
+                        if over {
+                            tracing::info!(rows, "scrolled pictures do not fit together");
+                        }
+                        return over;
                     }
                     Step::Full => return true,
                 }
@@ -168,6 +187,7 @@ impl Scroll {
         }
         self.back = false;
         if self.nothing >= ENDS {
+            tracing::info!(rows = self.rows(), "scrolled to the end");
             return true;
         }
         self.draw(env);
@@ -175,14 +195,43 @@ impl Scroll {
         false
     }
 
+    /// Turned over the middle, wherever in the area the mouse went meanwhile.
     fn turn(&mut self, notches: i32) {
+        msgloop::move_mouse(self.middle());
         input::turn_wheel(notches);
         self.turned = Instant::now();
     }
 
     pub fn finish(&mut self) -> Option<Picture> {
         self.popup.window.hide();
-        self.stitch.take().map(Stitch::finish)
+        // Stopped before the first picture was at rest: that one is it.
+        self.stitch.take().map(Stitch::finish).or_else(|| self.last.take())
+    }
+}
+
+/// Whether the program is done with the turn of the wheel `turned` ago: its content stands
+/// still for `calm`, and `moved` or had the time to.
+fn is_done(turned: Duration, calm: Duration, moved: bool) -> bool {
+    turned >= LONGEST || (calm >= CALM && (moved || turned >= ANSWERS))
+}
+
+/// Where the mouse is while the area scrolls under it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mouse {
+    Inside,
+    /// Still on its way from choosing the area.
+    Settling,
+    /// Taken out of the area to stop.
+    Left,
+}
+
+impl Mouse {
+    fn of(area: Area, at: (i32, i32), since: Duration) -> Mouse {
+        match area.holds(at) {
+            true => Mouse::Inside,
+            false if since < HAND => Mouse::Settling,
+            false => Mouse::Left,
+        }
     }
 }
 
@@ -215,8 +264,29 @@ impl Pace {
 #[cfg(test)]
 mod tests {
     //! Edge cases: an area lower than a notch, a page's short last step, a program that
-    //! scrolls by a pixel.
+    //! scrolls by a pixel, a hand that still moves after the area was
+    //! chosen, a page that glides, answers late or never stands still.
     use super::*;
+
+    #[test]
+    fn a_page_that_glides_or_answers_late_is_waited_for() {
+        let ms = Duration::from_millis;
+        assert!(is_done(ms(200), ms(130), true));
+        assert!(!is_done(ms(200), ms(40), true), "still gliding");
+        assert!(!is_done(ms(200), ms(200), false), "not answered yet");
+        assert!(is_done(ms(600), ms(600), false), "the end");
+        assert!(is_done(ms(2000), ms(0), true), "it never stands still");
+    }
+
+    #[test]
+    fn a_hand_that_still_moves_does_not_stop_it() {
+        let area = Area::new(100, 100, 400, 300);
+        let at = |x, ms| Mouse::of(area, (x, 250), Duration::from_millis(ms));
+        assert_eq!(at(340, 40), Mouse::Inside);
+        assert_eq!(at(340, 5000), Mouse::Inside, "moving inside the area is no stop");
+        assert_eq!(at(560, 40), Mouse::Settling);
+        assert_eq!(at(560, 5000), Mouse::Left);
+    }
 
     #[test]
     fn half_of_the_area_is_scrolled_at_once() {
