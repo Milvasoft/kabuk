@@ -650,3 +650,15 @@ Screenshots and screen recordings of Kabuk's own, in place of Windows' Snipping 
 - [x] Nothing runs while nothing is captured (idle CPU as before). *No capture program is left after a capture; the shell used 16 to 62 ms of CPU in 20 s, 1.0.24 without screen capture 16 ms.*
 - [x] Wired end to end: configuration, settings screen, both languages, live reload. *`tools/settings-test.js`; `capture.take_over` changed in the file while the shell ran.*
 - [x] The emergency exit takes a capture off the screen too. *`a_capture_over_the_monitors_is_closed`, `a_window_of_another_program_that_does_not_answer_is_left`; tried with `kabuk --restore`: gone in 0.06 s, a capture that did not answer ended in 0.45 s.*
+
+## M25 · Text expansion `[ ]`
+
+Typed abbreviations become longer text anywhere in Windows, in the manner of espanso (asked for by the user on 2026-12-26): `:mail` becomes an e-mail address, `:date` today's date, a snippet with a cursor place or a form to fill in. Not started.
+
+**To decide first (DECISIONS):**
+- How keys are watched: a low-level keyboard hook (`WH_KEYBOARD_LL`, a hook of Kabuk's own process, nothing injected, as CLAUDE.md requires) or Raw Input; how the expansion is typed (`SendInput` or the clipboard and Ctrl+V, with the clipboard put back), and how both behave in games with anti-cheat, in elevated windows and over remote desktops.
+- espanso is GPL-3.0 and Kabuk Apache-2.0: its code is not taken. Whether its match files (`match/*.yml`) are read, so that an espanso user brings their snippets with them.
+- Where snippets live (`kabuk.toml` or files of their own), and which of espanso's extras come first: date, clipboard, shell output, forms, per-program rules.
+- Password fields and the lock screen are never watched; whether Game mode turns it off.
+
+**Done criteria** (to be written once the decisions are taken): typed text is expanded in Notepad, a browser, a terminal and Office; nothing is typed into a password field; idle CPU unchanged; wired end to end (configuration, Settings, both languages, live reload).
