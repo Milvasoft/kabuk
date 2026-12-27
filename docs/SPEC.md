@@ -160,7 +160,7 @@ The windows on screen saved under a name and brought back later as they were, in
 
 ### 2.9 Settings application
 
-The 12 pages in the design, in the same order (Screen capture, §2.11, comes after Launcher): Appearance, Wallpaper, Screen saver, Bar, Windows, Window rules, Game mode, Launcher, Shortcuts, Language & region, OLED care, About. Every change applies without a restart. A search field above the pages (PLAN M19 U20) finds a setting by its label, its hint or its page in the language in use and opens its page at it, marked and focused; Enter opens the first found, Esc empties the field. Details are on the design page; page contents:
+The 12 pages in the design, in the same order (Screen capture, §2.11, and Text expansion, §2.12, come after Launcher): Appearance, Wallpaper, Screen saver, Bar, Windows, Window rules, Game mode, Launcher, Shortcuts, Language & region, OLED care, About. Every change applies without a restart. A search field above the pages (PLAN M19 U20) finds a setting by its label, its hint or its page in the language in use and opens its page at it, marked and focused; Enter opens the first found, Esc empties the field. Details are on the design page; page contents:
 
 - **Appearance:** theme (12 cards with mini previews), accent colour (the theme's own colour + 7 colours: Ice blue `#8fd3ff`, Milva yellow `#fbc419`, Mint `#7fe0b5`, Coral `#ff8f6b`, Lilac `#b9a7ff`, Pink `#ff7eb6`, Off-white `#ecebe7`, or any colour from a picker), mode (Dark, Light, Follow Windows, By time of day: light 07:00-19:00), text size (Small, Normal, Large), mouse cursors (the user's own; Kabuk's set in the theme's style and colour; or Kabuk's set in a style picked apart from the theme: Round, Slim, Circuit, Bold, Block, Cartoon, Comic, in Light, Dark or the accent colour, each card previewed; with Kabuk's sets a size, Normal, Large or Very large, which is Windows' own pointer size; requested and 2026-10-14, not on the design page, see DECISIONS D20 and D41). An OLED warning in light mode; if the accent colour was adapted for readability, it states which shade is used. The chosen cursors apply to the whole system while Kabuk runs; the user's previous cursors and pointer size are recorded first and come back when Kabuk exits or crashes. System theme: a switch per layer of §2.10, the icon layer with its set previewed for the theme in use, the Explorer layer with "On in game mode too" and, on a Windows version it was not tried on, "Try anyway" (drawn on the design page on 2026-10-14, waiting for a decision). A theme file exports these looks' settings to share and imports one (DECISIONS D64).
 - **Wallpaper:** §2.8.
@@ -172,10 +172,11 @@ The 12 pages in the design, in the same order (Screen capture, §2.11, comes aft
 - **Game mode:** §2.4, anti-cheat note.
 - **Launcher:** shortcut, search sources, indexed folders.
 - **Screen capture** (§2.11, DECISIONS D113): whether Kabuk takes Windows' capture keys, the three shortcuts, where screenshots and recordings are saved and whether they are, what is copied by itself, asking before unsaved changes are lost, one window or several, the outline with a preview, HDR colours, reading text by itself, what quick redact hides, the text extractor's habits, a recording's sound and pointer, and the tools pinned to the capture bar.
+- **Text expansion** (§2.12, DECISIONS D115): on or off, the snippets (added, edited in place, removed; abbreviation, text, only at the start of a word, follow capitals; buttons that put the date, the time, the clipboard or the caret's place into the text), espanso's snippets too, and the length from which text is pasted.
 - **Shortcuts:** list of all shortcuts, each one changeable.
 - **Language & region:** language (System language, Türkçe, English), time format (24/12), date and decimal separator preview.
 - **OLED care:** bar shift, a still picture's drift and its step (1-120 min, §2.8), idle dimming, dimming delay (30 s, 1 min, 2 min, Custom: number + s/min, an integer between 10 s and 60 min; error message for an out-of-range value; the row is disabled while dimming is off).
-- **About:** version, number of running components, number of monitors, number of managed windows, RAM usage, check for updates (Kabuk's latest release on GitHub, `Milvasoft/kabuk`; a newer one is offered with a button that opens its release page, whose setup installs over the running copy and keeps the settings). The settings file (PLAN M19 U20): every setting exported to a file the user picks (`kabuk.toml` as it is), a saved one imported (read as Kabuk reads `kabuk.toml`: one it would refuse is not taken and its problems are listed), and "Reset all" back to the defaults behind a confirmation, shortcuts and window rules too, the layout profiles and saved desktops kept. An import or reset first keeps `kabuk.toml` as `kabuk.toml.bak` beside it, and offers to bring the earlier settings back from it.
+- **About:** version, number of running components, number of monitors, number of managed windows, RAM usage, check for updates (Kabuk's latest release on GitHub, `Milvasoft/kabuk`; a newer one is offered with a button that opens its release page, whose setup installs over the running copy and keeps the settings). The settings file (PLAN M19 U20): every setting exported to a file the user picks (`kabuk.toml` as it is), a saved one imported (read as Kabuk reads `kabuk.toml`: one it would refuse is not taken and its problems are listed), and "Reset all" back to the defaults behind a confirmation, shortcuts and window rules too, the layout profiles, saved desktops and text snippets kept. An import or reset first keeps `kabuk.toml` as `kabuk.toml.bak` beside it, and offers to bring the earlier settings back from it.
 
 ### 2.9b Plugins (DECISIONS D111)
 
@@ -206,6 +207,17 @@ Kabuk's own screenshots and recordings, in place of Windows' Snipping Tool: simp
 - **What cannot be captured is said**, not saved black: a program that keeps itself out of captures, a disk without room, a recording that ended by itself and why.
 - **Nothing leaves the PC** unless the user clicks a search, Copilot or share. Nothing of it runs while nothing is captured.
 - `[capture] take_over = false` gives Windows its keys back; the capture stays in the launcher and in `kabuk msg capture`.
+
+### 2.12 Text expansion (DECISIONS D115)
+
+An abbreviation typed in any program is erased and longer text stands in its place. Off by default.
+
+- **A snippet** (`[[expansion.snippet]]`) has a `trigger`, a `text` of one or more lines, `word` (only at the start of a word) and `propagate_case` (`:Mail` gives the text a capital first letter, `:MAIL` all capitals). It expands with the trigger's last character; the longest trigger that fits wins.
+- **In the text:** `{{date}}` and `{{time}}`, with a format if wanted (`{{date:%d.%m.%Y}}`), names of days and months in Kabuk's language; `{{clipboard}}`, the text copied last; `$|$`, where the caret goes.
+- **Short text is typed**, text longer than `paste_over` (20-2000, 200 by default) and of several lines is pasted, and the clipboard is put back.
+- **Nothing happens** in a password field or where Kabuk cannot tell, in a program with higher rights, in Kabuk's own windows, over a full-screen program, or when the caret was moved or more was typed in between.
+- **espanso's snippets** (`import_espanso`): plain ones of `%APPDATA%\espanso\match\*.yml`, with dates and the clipboard; the others are skipped and named in the log. Read when Kabuk starts and when these settings change.
+- A change in the settings or in `kabuk.toml` works at once.
 
 ## 3. Looks
 

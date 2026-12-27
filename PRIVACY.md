@@ -1,6 +1,6 @@
 # Kabuk privacy policy
 
-Last updated: 23 December 2026
+Last updated: 27 December 2026
 
 Kabuk is a desktop shell for Windows made by Milvasoft. This page says what Kabuk does with your data. In short: **Kabuk collects nothing, has no accounts and sends nothing about you anywhere.** Everything it knows stays on your computer.
 
@@ -12,7 +12,8 @@ To do its work Kabuk reads, on your computer only:
 - your apps, pinned apps, jump lists and browser bookmarks, for its bar and its launcher's search;
 - how many notifications you have, for its bar;
 - what is playing, the volume, the battery, the network and the processor and memory use, for its bar;
-- what is on your screen, and the microphone and the computer's sound if you turn them on, only while you take a screenshot or make a recording. Text, codes and colours in a picture are read on your computer. Screenshots and recordings are saved in your Pictures and Videos folders, or the folders you choose.
+- what is on your screen, and the microphone and the computer's sound if you turn them on, only while you take a screenshot or make a recording. Text, codes and colours in a picture are read on your computer. Screenshots and recordings are saved in your Pictures and Videos folders, or the folders you choose;
+- the last few characters you type, only if you turn text expansion on (it is off at first), to find your abbreviations. They stay in memory and are never saved, logged or sent. Before it expands one, Kabuk asks the program in front whether you are in a password field, and does nothing if you are. A snippet with the clipboard in it reads the clipboard's text. If you ask for it, espanso's snippet files are read too.
 
 It writes its settings (`%APPDATA%\kabuk\kabuk.toml`), its state and its logs (`%LOCALAPPDATA%\kabuk`) to your computer. The bar's drawer keeps the list of the files dropped on it there, and a copy of what has no file of its own (a picture dragged from a browser) until a day after it left the drawer. The logs say what Kabuk did, for finding faults; they stay on your computer and are never sent. While Kabuk runs it may set Windows' cursors, screen saver, wallpaper and colours to follow its look (each can be turned off in its settings), and puts them back when it exits.
 

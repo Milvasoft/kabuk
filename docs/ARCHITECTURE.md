@@ -25,7 +25,7 @@ Run at startup: only the watchdog, under `HKCU\Software\Microsoft\Windows\Curren
 kabuk/
   Cargo.toml                 workspace
   crates/
-    kabuk-core/              config schema and loading, state model, IPC message types, event types
+    kabuk-core/              config schema and loading, state model, IPC message types, event types, text expansion's pure part
     kabuk-layout/            pure layout engine: dwindle, master, floating, monitor/workspace tree
     kabuk-theme/             theme tokens, light/dark, contrast engine (fitContrast, fillPair)
     kabuk-i18n/              Fluent-based translation, date/number formats, Turkish case mapping
@@ -56,6 +56,7 @@ kabuk/
 - **UI thread** (`kabuk.exe` main): message loop and rendering for all Kabuk windows (bar, launcher, notification, OSD, dimming overlay).
 - **WM thread**: its own message loop; `SetWinEventHook(WINEVENT_OUTOFCONTEXT)` callbacks arrive here. The window state model lives here; layout is computed and applied here. Sends events to the UI over a channel (`workspace changed`, `title changed` …).
 - **Input thread**: `WH_MOUSE_LL` (Alt+drag) and, if needed, `WH_KEYBOARD_LL`. Low-level hooks must return within 300 ms; this thread never waits on anything, it pushes events onto the channel. Hooks are removed in game mode.
+- **Text expansion thread** (only while it is on, §11e): asleep until the keyboard hook posts a key. It may wait on the program in front and on the clipboard, which the hook's thread must not.
 - **Background pool**: launcher indexing, stats sampling, file watching.
 
 Shared state is moved by messages, not locks (crossbeam channels or `PostThreadMessage`).
@@ -178,6 +179,15 @@ DECISIONS D113; what it does is SPEC §2.11.
 - **Overlay, editor, player** draw with `kabuk-ui`; the model behind them (`kabuk-snip`) knows no Windows. A window's handler can run again while a dialog is open, so handlers borrow the program only when it is free, and a window is let go outside its own handler.
 - **Recording** (`kabuk-win::record`): frames go from the capture to NV12 on the graphics card and to Media Foundation's sink writer without a copy to memory. The card encodes, except films with a side under 256 pixels, which some cards accept and then fail on, and wherever the card refuses: Windows' own encoder takes those. An area is grown to 48 pixels a side, the least H.264 takes. The sounds are mixed by the clock of the film, so a pause leaves no gap.
 - **Its popups** (recording bar, notice, countdown) keep themselves out of captures with `WDA_EXCLUDEFROMCAPTURE`.
+
+## 11e. Text expansion
+
+DECISIONS D115; what it does is SPEC §2.12.
+
+- **The way of a key:** `kabuk-win::keyhook` posts it to the thread's window (`TypedKeys`: virtual key, scan code, what was held, Caps Lock; a zero says that the caret may have moved) → `kabuk-win::typing::Reader` asks the layout what it writes → `kabuk-core::expansion::typed::Watcher` finds a trigger → `text::fill` puts in the date, the time, the clipboard and the capitals → `plan::plan` gives the keys to send, as data → `typing::send`.
+- **Pure and tested without a desktop:** everything in `kabuk-core::expansion`, espanso's files too. `apps/kabuk/src/expand.rs` puts the steps together over a `Desk` trait: the real one asks Windows, the tests' one only writes down what was asked, so no test sends a key or touches the clipboard.
+- **Between the trigger and the text** the program is asked for its focused field (`uia::Focus`, half a second at most). Every message carries a number, so what was typed meanwhile is noticed just before the keys are sent, and then nothing is.
+- **Cost:** one post per key while it is on, nothing while it is off. No timer but the single one that gives the clipboard back after a paste.
 
 ## 12. Configuration, translation, IPC
 

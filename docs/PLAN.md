@@ -651,14 +651,35 @@ Screenshots and screen recordings of Kabuk's own, in place of Windows' Snipping 
 - [x] Wired end to end: configuration, settings screen, both languages, live reload. *`tools/settings-test.js`; `capture.take_over` changed in the file while the shell ran.*
 - [x] The emergency exit takes a capture off the screen too. *`a_capture_over_the_monitors_is_closed`, `a_window_of_another_program_that_does_not_answer_is_left`; tried with `kabuk --restore`: gone in 0.06 s, a capture that did not answer ended in 0.45 s.*
 
-## M25 · Text expansion `[ ]`
+## M25 · Text expansion `[~]`
 
-Typed abbreviations become longer text anywhere in Windows, in the manner of espanso (asked for by the user on 2026-12-26): `:mail` becomes an e-mail address, `:date` today's date, a snippet with a cursor place or a form to fill in. Not started.
+Typed abbreviations become longer text anywhere in Windows, in the manner of espanso (asked for by the user on 2026-12-26): `:mail` becomes an e-mail address, a snippet may hold the date, the time, the clipboard and the caret's place. Written with its unit tests; not yet tried by hand on a desktop, which the open criteria below wait for.
 
-**To decide first (DECISIONS):**
-- How keys are watched: a low-level keyboard hook (`WH_KEYBOARD_LL`, a hook of Kabuk's own process, nothing injected, as CLAUDE.md requires) or Raw Input; how the expansion is typed (`SendInput` or the clipboard and Ctrl+V, with the clipboard put back), and how both behave in games with anti-cheat, in elevated windows and over remote desktops.
-- espanso is GPL-3.0 and Kabuk Apache-2.0: its code is not taken. Whether its match files (`match/*.yml`) are read, so that an espanso user brings their snippets with them.
-- Where snippets live (`kabuk.toml` or files of their own), and which of espanso's extras come first: date, clipboard, shell output, forms, per-program rules.
-- Password fields and the lock screen are never watched; whether Game mode turns it off.
+**Decided (DECISIONS D115):**
+- Keys are watched by the keyboard hook Kabuk already has, which takes none of them; `ToUnicodeEx` says what they write. Short text is typed with `SendInput`, longer text pasted and the clipboard put back.
+- espanso's code is not taken; its match files are read when asked for (off by default).
+- Snippets live in `kabuk.toml`. First come the date, the time, the clipboard and the caret's place.
+- Nothing in password fields, in programs with higher rights and on the lock screen; game mode turns it off with the hook.
 
-**Done criteria** (to be written once the decisions are taken): typed text is expanded in Notepad, a browser, a terminal and Office; nothing is typed into a password field; idle CPU unchanged; wired end to end (configuration, Settings, both languages, live reload).
+**Done criteria**
+- [x] A trigger is found as it is typed: the longest wins, only at a word's start when asked, capitals followed when asked; Backspace, a moved caret and another window are taken into account. *`a_trigger_is_found_as_its_last_character_is_typed`, `the_longest_trigger_wins`, `a_word_trigger_needs_a_words_start`, `capitals_are_followed_only_when_asked_for`, `backspace_takes_the_last_character_back`, `moving_the_caret_forgets_what_was_typed`, `another_window_starts_afresh`.*
+- [ ] What a key writes in every layout, with dead keys, AltGr and Caps Lock. *`letters_are_what_the_layout_says`, `an_accent_waits_for_its_letter`, `shortcuts_lose_the_place_and_altgr_writes`. Not tried with a hand on a Turkish and another keyboard layout.*
+- [x] Date, time, clipboard and the caret's place in a text. *`dates_and_times_are_written_as_asked`, `the_clipboard_is_put_in_as_plain_text`, `the_caret_goes_where_the_mark_is`, `the_time_and_the_clipboard_are_filled_in`.*
+- [ ] Typed text is expanded in Notepad, a browser, a terminal and Office. *The keys sent are tested as a list (`short_text_is_typed_over_the_trigger`, `long_text_is_pasted`, `the_caret_goes_back_over_what_follows_it`); not tried in the programs.*
+- [ ] The clipboard is as it was after a paste. *`a_paste_borrows_the_clipboard_and_gives_it_back`, `what_was_copied_after_a_paste_stays`, `a_clipboard_that_could_not_be_put_back_is_not_used`, with a clipboard of the tests' own; not tried with the real one.*
+- [ ] Nothing is typed into a password field, nor into a program with higher rights. *`text_goes_only_where_no_password_does`, `nothing_is_done_where_text_must_not_go`; not tried with real password fields (Windows' own, Chrome, Edge, Firefox).*
+- [x] espanso's files are read, and what Kabuk does not do is skipped and told. *`plain_matches_are_read`, `what_kabuk_does_not_do_is_skipped_and_told`, `every_file_of_the_folder_is_read`, `the_users_own_snippets_come_first`.*
+- [ ] Wired end to end: configuration, Settings, both languages, live reload. *`text_expansion_is_off_unless_asked_for`, `snippets_are_checked`, `nothing_runs_without_something_to_watch_for`, `snippets_are_written_as_the_page_sends_them`, `every_setting_goes_back_to_its_default_and_can_come_back`. The page's part of `tools/settings-test.js` is written but was not run, and the page was not looked at.*
+- [ ] Idle CPU unchanged. *No timer and no polling: the thread sleeps until a key is pressed. Not measured.*
+
+**Known limits**
+- `word` looks only at the left side. A space at the end of a trigger (`btw `) waits for the word to end.
+- A trigger that is the beginning of another one always expands first.
+- Clicks are seen by the mouse hook, which is off while any monitor shows a full-screen program: a click then does not make Kabuk forget what was typed. Clicks of the middle button are not seen.
+- Shift or AltGr still held from the trigger's last character is let go by Kabuk and counts again once it is pressed anew.
+- Several lines are typed with Enter when the clipboard holds a picture, files or formatted text; in a chat, Enter may send.
+- Passwords typed in a terminal, and in fields a program draws itself without telling Windows, are not told apart.
+- A browser may refuse the first expansion after its start, until it tells what has the keyboard.
+
+**Later**
+- Forms to fill in; shell commands and scripts, which need the user's word for each snippet; rules per program; `word` on the right side; espanso's packages and subfolders; its files followed as they change; an integration test over `kabuk-testapp`.
