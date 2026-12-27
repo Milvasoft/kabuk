@@ -203,7 +203,11 @@ fn hook(snapshot: SharedSnapshot, orders: Rc<dyn Fn(Order)>, me: Rc<Cell<Option<
     let mut buttons = 0u32;
     MouseHook::start(move |e| {
         match e.kind {
-            MouseKind::Down(_) => buttons += 1,
+            MouseKind::Down(_) => {
+                buttons += 1;
+                // What is typed next may go elsewhere after a click (D115).
+                kabuk_win::keyhook::caret_moved();
+            }
             MouseKind::Up(_) => buttons = buttons.saturating_sub(1),
             MouseKind::Move if CORNERS_ON.load(std::sync::atomic::Ordering::Relaxed) => {
                 let snap = snapshot.lock().unwrap_or_else(std::sync::PoisonError::into_inner);

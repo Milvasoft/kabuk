@@ -72,6 +72,8 @@ mod drawer_host;
 pub use drawer_host::MSG_TEST_DRAWER;
 #[path = "cursors_host.rs"]
 pub mod cursors_host;
+#[path = "expansion_host.rs"]
+mod expansion_host;
 #[path = "gesture_host.rs"]
 mod gesture_host;
 #[path = "idle_host.rs"]
@@ -889,6 +891,8 @@ struct Shared {
     idle: idle_host::IdleState,
     /// Touchpad swipes (DECISIONS D68).
     gestures: gesture_host::GestureState,
+    /// Text expansion while it is on (D115).
+    expansion: expansion_host::ExpansionState,
     /// The screen saver Kabuk set.
     saver: saver_host::SaverState,
     /// The power menu while it is open.
@@ -1234,6 +1238,7 @@ impl BarManager {
                 last_game_check: std::time::Instant::now(),
                 idle: idle_host::IdleState::default(),
                 gestures: gesture_host::GestureState::default(),
+                expansion: expansion_host::ExpansionState::default(),
                 saver: saver_host::SaverState::default(),
                 power_menu: None,
                 keys_card: Default::default(),
@@ -1365,6 +1370,7 @@ impl BarManager {
             timed("apply_wallpaper", || s.apply_wallpaper());
             timed("schedule_idle", || s.schedule_idle());
             timed("apply_gestures", || s.apply_gestures());
+            timed("apply_expansion", || s.apply_expansion());
             s.rebuild();
             tracing::info!(ms = started.elapsed().as_millis() as u64, "first bars drawn");
             s.schedule_clock();
@@ -2844,6 +2850,7 @@ impl Shared {
         }
         self.schedule_idle();
         self.apply_gestures();
+        self.apply_expansion();
         // A figure's module turned on or off.
         self.schedule_figures();
     }
