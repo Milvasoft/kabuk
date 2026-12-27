@@ -14,7 +14,8 @@
 //! UI Automation calls them on, they never reach the owner's state.
 //!
 //! [`read`], [`invoke`], [`range`], [`set_range`] and [`listen`] are the client side, as
-//! a screen reader sees a window (tests).
+//! a screen reader sees a window (tests). [`Focus`] asks other programs one thing: whether
+//! what is typed goes to a password field (D115).
 
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -764,6 +765,87 @@ pub fn read(window: Hwnd) -> io::Result<Vec<Seen>> {
         .collect()
 }
 
+/// How long a program may take to say what has the keyboard: the user is typing.
+const FOCUS_MS: u32 = 500;
+/// A browser builds what it tells screen readers only once asked: until then it answers
+/// with its window. Asked this many times, this far apart.
+const FOCUS_TRIES: u32 = 4;
+const FOCUS_PAUSE: std::time::Duration = std::time::Duration::from_millis(40);
+/// The browsers' own windows (Chrome, Edge and programs made with them; Firefox).
+const BROWSER_WINDOWS: [&str; 3] = ["Chrome_WidgetWin_", "Chrome_RenderWidgetHostHWND", "MozillaWindowClass"];
+
+/// What has the keyboard, in any program: whether it is a password field. The client
+/// object is kept, as making it takes longer than asking.
+#[derive(Default)]
+pub struct Focus {
+    uia: Option<IUIAutomation2>,
+}
+
+impl Focus {
+    /// Whether what has the keyboard is known to be no password field. False when it is one,
+    /// when the program does not answer, and when a browser answers with its window only.
+    /// Not to be called on a thread that owns a window the user types in (it would wait on
+    /// itself).
+    pub fn is_open(&mut self) -> bool {
+        for again in 0..FOCUS_TRIES {
+            if again > 0 {
+                std::thread::sleep(FOCUS_PAUSE);
+            }
+            match self.ask() {
+                Ok((password, class)) => {
+                    if let Some(open) = open_field(password, &class) {
+                        return open;
+                    }
+                }
+                Err(e) => {
+                    tracing::debug!(error = %e, "what has the keyboard is not known");
+                    return false;
+                }
+            }
+        }
+        tracing::debug!("the browser did not say what has the keyboard");
+        false
+    }
+
+    fn client(&mut self) -> windows::core::Result<IUIAutomation2> {
+        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+        if let Some(uia) = &self.uia {
+            return Ok(uia.clone());
+        }
+        crate::system::com_init_mta();
+        // SAFETY: plain creation of the UI Automation client object, the kind with time
+        // limits.
+        let uia: IUIAutomation2 = unsafe { CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER) }?;
+        // SAFETY: plain calls on the object just made.
+        unsafe {
+            uia.SetConnectionTimeout(FOCUS_MS)?;
+            uia.SetTransactionTimeout(FOCUS_MS)?;
+        }
+        self.uia = Some(uia.clone());
+        Ok(uia)
+    }
+
+    /// Whether what has the keyboard is a password field, and its class.
+    fn ask(&mut self) -> windows::core::Result<(bool, String)> {
+        let uia = self.client()?;
+        // SAFETY: plain UI Automation client calls; the element may be of any process.
+        unsafe {
+            let element = uia.GetFocusedElement()?;
+            let password = element.CurrentIsPassword()?.as_bool();
+            Ok((password, element.CurrentClassName()?.to_string()))
+        }
+    }
+}
+
+/// Whether text may be put where the keyboard is; `None` when the answer is a browser's own
+/// window, which says nothing of the field in it.
+fn open_field(password: bool, class: &str) -> Option<bool> {
+    if password {
+        return Some(false);
+    }
+    (!BROWSER_WINDOWS.iter().any(|b| class.starts_with(b))).then_some(true)
+}
+
 /// The child of `window` named `name`.
 fn child(window: Hwnd, name: &str) -> io::Result<IUIAutomationElement> {
     for e in children(window)? {
@@ -1187,6 +1269,22 @@ mod tests {
         // Other programs may speak too.
         let heard = || everywhere.heard.recv_timeout(WAIT).ok();
         assert!(std::iter::from_fn(heard).any(|h| h == SAID), "not heard everywhere");
+    }
+
+    /// D115: never in a password field, nor where it is not known.
+    #[test]
+    fn text_goes_only_where_no_password_does() {
+        assert_eq!(open_field(false, "Edit"), Some(true));
+        assert_eq!(open_field(false, ""), Some(true));
+        assert_eq!(open_field(true, "Edit"), Some(false));
+        assert_eq!(open_field(true, "Chrome_WidgetWin_1"), Some(false));
+        for window in [
+            "Chrome_WidgetWin_1",
+            "Chrome_RenderWidgetHostHWND",
+            "MozillaWindowClass",
+        ] {
+            assert_eq!(open_field(false, window), None);
+        }
     }
 
     #[test]

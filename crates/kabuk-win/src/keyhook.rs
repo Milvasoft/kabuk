@@ -24,6 +24,10 @@
 //!
 //! The volume keys are taken too while the bar asks for them ([`VolumeKeys`]): the bar
 //! changes the volume and shows its own OSD, so Windows' flyout does not show beside it.
+//!
+//! Text expansion is told of every key pressed while it is on ([`TypedKeys`], D115): the
+//! hook only posts what the key was, takes nothing and reads no text; the rest happens on
+//! that feature's own thread. Injected keys are not told, Kabuk's own among them.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
@@ -32,9 +36,9 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use kabuk_core::config::shortcut::{Chord, Mods};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL,
-    VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
-    VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
+    GetAsyncKeyState, GetKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY,
+    VK_CAPITAL, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT,
+    VK_RWIN, VK_SHIFT, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetMessageW, PostMessageW, SetWindowsHookExW, TranslateMessage, KBDLLHOOKSTRUCT,
@@ -172,6 +176,10 @@ fn unpack_sink(word: u64) -> Option<(isize, u32)> {
 static VOLUME_SINK: Sink = Sink::new();
 /// Where a chord that switches the input language is told (window, message; D88).
 static LANGUAGE_SINK: Sink = Sink::new();
+/// Where the keys typed are told (window, message; D115).
+static TYPED_SINK: Sink = Sink::new();
+/// How many times [`TYPED_SINK`] was told something: its thread sees that more came.
+static TYPED_COUNT: AtomicU32 = AtomicU32::new(0);
 
 /// `VK_SPACE`.
 const SPACE: u16 = 0x20;
@@ -191,6 +199,85 @@ fn language_switch(event: Event, mods: Mods) -> bool {
     let Event::Up(vk) = event else { return false };
     let is = |keys: &[VIRTUAL_KEY]| keys.iter().any(|k| k.0 == vk);
     (vk == SPACE && mods.win) || (is(&SHIFT_KEYS) && (mods.alt || mods.ctrl)) || (is(&ALT_AND_CTRL_KEYS) && mods.shift)
+}
+
+/// A key pressed, as [`TypedKeys`] tells of it: the key, and what was held with it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KeyPress {
+    pub vk: u16,
+    pub scan: u16,
+    pub mods: Mods,
+    pub caps_lock: bool,
+}
+
+const SHIFT_BIT: u64 = 1 << 32;
+const CTRL_BIT: u64 = 1 << 33;
+const ALT_BIT: u64 = 1 << 34;
+const WIN_BIT: u64 = 1 << 35;
+const CAPS_BIT: u64 = 1 << 36;
+
+impl KeyPress {
+    /// The message's `wparam`, never 0: that tells of a caret that moved.
+    fn to_wparam(self) -> usize {
+        let bit = |on: bool, bit: u64| if on { bit } else { 0 };
+        let word = u64::from(self.vk)
+            | (u64::from(self.scan) << 16)
+            | bit(self.mods.shift, SHIFT_BIT)
+            | bit(self.mods.ctrl, CTRL_BIT)
+            | bit(self.mods.alt, ALT_BIT)
+            | bit(self.mods.win, WIN_BIT)
+            | bit(self.caps_lock, CAPS_BIT);
+        word as usize
+    }
+
+    /// The key a [`TypedKeys`] message's `wparam` tells of; `None` when the caret may have
+    /// moved instead ([`caret_moved`]).
+    pub fn from_wparam(w: usize) -> Option<KeyPress> {
+        let word = w as u64;
+        let has = |bit: u64| word & bit != 0;
+        (word != 0).then_some(KeyPress {
+            vk: word as u16,
+            scan: (word >> 16) as u16,
+            mods: Mods {
+                ctrl: has(CTRL_BIT),
+                alt: has(ALT_BIT),
+                shift: has(SHIFT_BIT),
+                win: has(WIN_BIT),
+            },
+            caps_lock: has(CAPS_BIT),
+        })
+    }
+}
+
+/// The key `event` pressed, if text expansion is to know of it: modifiers alone write
+/// nothing and move nothing.
+fn typed_key(event: Event) -> Option<u16> {
+    match event {
+        Event::Down(vk) if vk != 0 && !is_modifier(vk) => Some(vk),
+        _ => None,
+    }
+}
+
+/// Tells the window that asked for the keys typed, and counts it.
+fn tell_typed(wparam: usize) {
+    let Some((hwnd, message)) = TYPED_SINK.get() else {
+        return;
+    };
+    let count = TYPED_COUNT.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+    let (to, lparam) = (HWND(hwnd as *mut _), LPARAM(count as isize));
+    // SAFETY: a message to a window of Kabuk's; a gone window makes it fail.
+    let _ = unsafe { PostMessageW(Some(to), message, WPARAM(wparam), lparam) };
+}
+
+/// The caret may be elsewhere now (a click, another window): whoever watches the keys
+/// typed is told so, in order with them. Cheap, and nothing while nobody watches.
+pub fn caret_moved() {
+    tell_typed(0);
+}
+
+/// Whether anything was typed, or the caret moved, after the message with this `lparam`.
+pub fn typed_since(lparam: isize) -> bool {
+    TYPED_COUNT.load(Ordering::Relaxed) as isize != lparam
 }
 
 /// What the hook remembers between events.
@@ -438,6 +525,7 @@ fn must_ask(before: u8, asked: u8, hooked: bool) -> bool {
 /// The window in front changed: the hook comes off over a full-screen program and back
 /// elsewhere (D85).
 pub fn front_changed() {
+    caret_moved();
     update_hook();
 }
 
@@ -550,6 +638,22 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
         if crate::msgloop::contain(false, || language_switch(event, mods())) {
             // SAFETY: a message to a window of Kabuk's; a gone window makes it fail.
             let _ = unsafe { PostMessageW(Some(HWND(hwnd as *mut _)), message, WPARAM(0), LPARAM(0)) };
+        }
+    }
+    // Only watched too, and not over a full-screen program.
+    if TYPED_SINK.get().is_some() && keys == Keys::Kabuk {
+        if let Some(vk) = typed_key(event) {
+            crate::msgloop::contain((), || {
+                // SAFETY: plain query; the lowest bit is the lock's.
+                let caps_lock = unsafe { GetKeyState(i32::from(VK_CAPITAL.0)) } & 1 != 0;
+                let press = KeyPress {
+                    vk,
+                    scan: info.scanCode as u16,
+                    mods: mods(),
+                    caps_lock,
+                };
+                tell_typed(press.to_wparam());
+            });
         }
     }
     // Over a full-screen program they are Windows', a video's too.
@@ -886,6 +990,26 @@ impl Drop for LanguageKeys {
     }
 }
 
+/// Tells `window` of every key pressed (modifiers alone left out), until dropped: `message`
+/// with a [`KeyPress`] in `wparam` and the count for [`typed_since`] in `lparam`. The keys
+/// go on to Windows; none is told over a full-screen program (D115).
+#[derive(Debug)]
+pub struct TypedKeys(());
+
+impl TypedKeys {
+    pub fn watch(window: crate::window::Hwnd, message: u32) -> std::io::Result<TypedKeys> {
+        ensure_hook().map_err(std::io::Error::other)?;
+        TYPED_SINK.set(Some((window.0 as isize, message)));
+        Ok(TypedKeys(()))
+    }
+}
+
+impl Drop for TypedKeys {
+    fn drop(&mut self) {
+        TYPED_SINK.set(None);
+    }
+}
+
 /// A chord bound by the hook, or, when the hook cannot be installed, registered with
 /// `RegisterHotKey` as before D40.
 #[derive(Debug)]
@@ -951,7 +1075,8 @@ mod tests {
     //! repeats and release are swallowed; other modifiers or keys pass; the Win key's and
     //! Alt's release after a chord is masked, without one it passes; modifiers alone
     //! pass; bindings come and go with their `Shortcut`; a sink's window with its high
-    //! bit set; every key and modifier set checked against the language keys.
+    //! bit set; every key and modifier set checked against the language keys; a key typed
+    //! read back from its message with everything held and nothing.
     use super::*;
     use kabuk_core::config::shortcut::Key;
 
@@ -1197,6 +1322,39 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// D115: text expansion gets the key and what was held as they were; a message with
+    /// nothing in it is the caret's.
+    #[test]
+    fn a_typed_key_reads_back_from_its_message() {
+        for m in 0..32u8 {
+            let press = KeyPress {
+                vk: 0xFE,
+                scan: 0xE05D,
+                mods: Mods {
+                    ctrl: m & 1 != 0,
+                    alt: m & 2 != 0,
+                    shift: m & 4 != 0,
+                    win: m & 8 != 0,
+                },
+                caps_lock: m & 16 != 0,
+            };
+            assert_eq!(KeyPress::from_wparam(press.to_wparam()), Some(press));
+        }
+        assert_eq!(KeyPress::from_wparam(0), None);
+    }
+
+    #[test]
+    fn presses_are_told_and_modifiers_and_releases_are_not() {
+        let a = virtual_key(Key::Letter('A')).0;
+        assert_eq!(typed_key(Event::Down(a)), Some(a));
+        assert_eq!(typed_key(Event::Up(a)), None);
+        for m in [VK_LSHIFT, VK_RMENU, VK_LCONTROL, VK_LWIN] {
+            assert_eq!(typed_key(Event::Down(m.0)), None);
+        }
+        // Would read as the caret's message.
+        assert_eq!(typed_key(Event::Down(0)), None);
     }
 
     /// The game mode's state is the process's: tests that change it take turns.

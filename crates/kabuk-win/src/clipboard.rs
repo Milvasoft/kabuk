@@ -1,5 +1,5 @@
 //! Putting text on the clipboard (the launcher's calculator result), and pictures and
-//! files (screen capture, PLAN M24).
+//! files (screen capture, PLAN M24); borrowing it for a moment to paste (D115).
 
 use std::path::Path;
 
@@ -7,7 +7,8 @@ use kabuk_snip::picture::Picture;
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::Graphics::Gdi::{BITMAPV5HEADER, BI_BITFIELDS, LCS_GM_IMAGES};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+    CloseClipboard, CountClipboardFormats, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, OpenClipboard,
+    RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Ole::{CF_DIBV5, CF_HDROP, CF_UNICODETEXT};
@@ -89,10 +90,45 @@ pub fn set_files(files: &[&Path]) -> std::io::Result<()> {
     set_blocks(&[(u32::from(CF_HDROP.0), dropped(files))])
 }
 
+/// Puts `text` on the clipboard only to be pasted at once: Windows' clipboard history, the
+/// user's other devices and clipboard managers are asked to leave it out.
+pub fn lend_text(text: &str) -> std::io::Result<()> {
+    set_blocks(&lent(text)?)
+}
+
+fn lent(text: &str) -> std::io::Result<Vec<(u32, Vec<u8>)>> {
+    use windows::core::w;
+    /// "No", as these formats hold it.
+    const NO: [u8; 4] = 0u32.to_le_bytes();
+    let wide = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    Ok(vec![
+        (u32::from(CF_UNICODETEXT.0), wide),
+        // This one asks by being there, whatever it holds.
+        (format(w!("ExcludeClipboardContentFromMonitorProcessing"))?, NO.to_vec()),
+        (format(w!("CanIncludeInClipboardHistory"))?, NO.to_vec()),
+        (format(w!("CanUploadToCloudClipboard"))?, NO.to_vec()),
+    ])
+}
+
+/// Empties the clipboard.
+pub fn clear() -> std::io::Result<()> {
+    set_blocks(&[])
+}
+
+/// A number that changes with everything put on the clipboard, by any program.
+pub fn sequence() -> u32 {
+    // SAFETY: plain query.
+    unsafe { GetClipboardSequenceNumber() }
+}
+
 /// The format programs exchange PNG pictures in.
 fn png_format() -> std::io::Result<u32> {
-    // SAFETY: registers (or finds) a format by its name.
-    match unsafe { RegisterClipboardFormatW(windows::core::w!("PNG")) } {
+    format(windows::core::w!("PNG"))
+}
+
+fn format(name: windows::core::PCWSTR) -> std::io::Result<u32> {
+    // SAFETY: registers (or finds) a format by its name, a terminated string.
+    match unsafe { RegisterClipboardFormatW(name) } {
         0 => Err(std::io::Error::last_os_error()),
         format => Ok(format),
     }
@@ -164,7 +200,23 @@ fn set_blocks(blocks: &[(u32, Vec<u8>)]) -> std::io::Result<()> {
 
 /// The clipboard's text, if it holds any.
 pub fn text() -> Option<String> {
-    let _open = Open::new().ok()?;
+    read_text(&Open::new().ok()?)
+}
+
+/// As [`text`], for a caller that puts it back later: `Ok(None)` only when the clipboard is
+/// empty. One that another program keeps busy, or that holds something but no text, is an
+/// error, for it could not be put back.
+pub fn text_to_keep() -> std::io::Result<Option<String>> {
+    let open = Open::patiently()?;
+    // SAFETY: plain query.
+    let holds = unsafe { CountClipboardFormats() } > 0;
+    match read_text(&open) {
+        None if holds => Err(std::io::Error::other("the clipboard's contents cannot be kept")),
+        text => Ok(text),
+    }
+}
+
+fn read_text(_: &Open) -> Option<String> {
     // SAFETY: (whole block) the handle belongs to the clipboard and is only read while
     // locked, and never past the block's size: another program may put text there
     // without the NUL Windows does not insist on (security review KBK-CRT-03).
@@ -209,10 +261,10 @@ fn set_raw(units: &[u16]) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Whether the clipboard holds something other than text (a picture, files), which a
-/// test could not put back.
+/// Whether the clipboard holds something other than text (a picture, files), which could
+/// not be put back.
 pub fn holds_more_than_text() -> bool {
-    use windows::Win32::System::DataExchange::{CountClipboardFormats, IsClipboardFormatAvailable};
+    use windows::Win32::System::DataExchange::IsClipboardFormatAvailable;
     // SAFETY: plain queries.
     unsafe {
         let n = CountClipboardFormats();
@@ -267,6 +319,17 @@ mod tests {
         let f = dropped(&[Path::new("a"), Path::new("ş")]);
         assert_eq!(f[..4], 20u32.to_le_bytes());
         assert_eq!(f[20..], [b'a', 0, 0, 0, 0x5f, 1, 0, 0, 0, 0]);
+    }
+
+    /// D115: what is pasted for the user is no copy of theirs. Laid out only: the real
+    /// clipboard is not touched.
+    #[test]
+    fn lent_text_asks_to_be_left_out_of_the_history() {
+        let blocks = lent("ı").unwrap();
+        assert_eq!(blocks[0], (u32::from(CF_UNICODETEXT.0), vec![0x31, 1, 0, 0]));
+        assert_eq!(blocks.len(), 4);
+        // Registered formats start there.
+        assert!(blocks[1..].iter().all(|(f, b)| *f >= 0xC000 && b == &[0; 4]));
     }
 
     #[test]

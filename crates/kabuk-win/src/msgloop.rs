@@ -410,8 +410,7 @@ impl Window {
     }
 
     pub fn kill_timer(&self, id: usize) {
-        // SAFETY: our own window.
-        let _ = unsafe { KillTimer(Some(self.hwnd.raw()), id) };
+        kill_timer(self.hwnd, id);
     }
 }
 
@@ -814,6 +813,12 @@ pub fn set_timer(window: Hwnd, id: usize, after: Duration) {
     // SAFETY: a timer on a window handle; a timer with the same id is replaced, and a
     // destroyed window makes the call fail without effect.
     unsafe { SetTimer(Some(window.raw()), id, ms, None) };
+}
+
+/// Stops a timer of [`set_timer`], on the window's thread.
+pub fn kill_timer(window: Hwnd, id: usize) {
+    // SAFETY: plain call; a timer or a window that is gone makes it fail without effect.
+    let _ = unsafe { KillTimer(Some(window.raw()), id) };
 }
 
 /// Ends the current thread's message loop with `code`.
