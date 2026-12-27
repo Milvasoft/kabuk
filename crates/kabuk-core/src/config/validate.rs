@@ -212,6 +212,26 @@ pub fn validate(config: &Config) -> Vec<(KeyPath, Problem)> {
         }
     }
 
+    // text expansion (D115)
+    let expansion = &config.expansion;
+    range(
+        &mut push,
+        &["expansion", "paste_over"],
+        expansion.paste_over,
+        PASTE_OVER_RANGE,
+    );
+    for (i, s) in expansion.snippets.iter().enumerate() {
+        let base = KeyPath::of(&["expansion", "snippet"]).index(i);
+        if s.trigger.trim().is_empty() {
+            push(base.key("trigger"), Problem::Empty);
+        } else if expansion.snippets[..i].iter().any(|b| b.trigger == s.trigger) {
+            push(base.key("trigger"), Problem::Duplicate);
+        }
+        if s.text.is_empty() {
+            push(base.key("text"), Problem::Empty);
+        }
+    }
+
     // launcher
     for (i, folder) in config.launcher.indexed_folders.iter().enumerate() {
         if folder.trim().is_empty() {

@@ -947,6 +947,52 @@ fn new_capture_shortcuts_give_way_to_the_users_own() {
     assert_eq!(errors(both).len(), 1);
 }
 
+/// D115: text expansion watches what is typed, so it is off unless asked for; a snippet
+/// needs a trigger of its own and a text, and the length text is pasted from has bounds.
+#[test]
+fn text_expansion_is_off_unless_asked_for() {
+    let d = Config::default().expansion;
+    assert!(!d.enabled && !d.import_espanso && d.snippets.is_empty());
+    assert_eq!(d.paste_over, 200);
+    let c = parse(
+        "schema = 1\n[expansion]\nenabled = true\npaste_over = 20\n[[expansion.snippet]]\ntrigger = \":mail\"\ntext = \"a@b.c\"\n[[expansion.snippet]]\ntrigger = \":Mail\"\ntext = \"A\\nB\"\nword = true\npropagate_case = true\n",
+    )
+    .unwrap();
+    assert_eq!(c.warnings, vec![]);
+    assert_eq!(parse(&to_toml(&c.config)).unwrap().config, c.config);
+    let e = c.config.expansion;
+    assert!(e.enabled && !e.snippets[0].word && !e.snippets[0].propagate_case);
+    assert!(e.snippets[1].word && e.snippets[1].propagate_case);
+    assert_eq!(e.snippets[1].text, "A\nB");
+}
+
+#[test]
+fn snippets_are_checked() {
+    let snippet =
+        |trigger: &str, text: &str| format!("[[expansion.snippet]]\ntrigger = \"{trigger}\"\ntext = \"{text}\"\n");
+    let file = format!(
+        "schema = 1\n{}{}{}{}",
+        snippet(":a", "x"),
+        snippet("  ", "x"),
+        snippet(":a", "y"),
+        snippet(":b", "")
+    );
+    let found: Vec<_> = errors(&file).into_iter().map(|e| (e.path, e.problem)).collect();
+    assert_eq!(
+        found,
+        [
+            (path("expansion.snippet[1].trigger"), Problem::Empty),
+            (path("expansion.snippet[2].trigger"), Problem::Duplicate),
+            (path("expansion.snippet[3].text"), Problem::Empty),
+        ]
+    );
+    let (min, max) = PASTE_OVER_RANGE;
+    for (n, ok) in [(min - 1, false), (min, true), (max, true), (max + 1, false)] {
+        let file = format!("schema = 1\n[expansion]\npaste_over = {n}\n");
+        assert_eq!(parse(&file).is_ok(), ok, "{n}");
+    }
+}
+
 #[test]
 fn a_capture_outline_has_a_colour_and_a_thickness() {
     let e = errors("schema = 1\n[capture]\nborder_color = \"red\"\nborder_width = 21\n");

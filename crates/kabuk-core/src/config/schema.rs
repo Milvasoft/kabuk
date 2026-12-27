@@ -33,6 +33,7 @@ pub struct Config {
     pub dropdown: Dropdown,
     pub gestures: Gestures,
     pub notices: Notices,
+    pub expansion: Expansion,
     /// Layout profiles (DECISIONS D65), `[[profile]]`.
     #[serde(rename = "profile", skip_serializing_if = "Vec::is_empty")]
     pub profiles: Vec<Profile>,
@@ -235,6 +236,49 @@ pub struct Notices {
     pub quiet: bool,
 }
 
+/// `[expansion]` (DECISIONS D115, `kabuk_core::expansion`): an abbreviation typed in any
+/// program is replaced with longer text. Off by default, as it watches what is typed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Expansion {
+    pub enabled: bool,
+    /// The snippets of an installed espanso (`%APPDATA%\espanso\match`) work here too.
+    pub import_espanso: bool,
+    /// Text longer than this many characters is pasted, not typed; text of several lines
+    /// always is.
+    pub paste_over: u32,
+    #[serde(rename = "snippet", skip_serializing_if = "Vec::is_empty")]
+    pub snippets: Vec<Snippet>,
+}
+
+pub const PASTE_OVER_RANGE: (u32, u32) = (20, 2000);
+
+impl Default for Expansion {
+    fn default() -> Self {
+        Expansion {
+            enabled: false,
+            import_espanso: false,
+            paste_over: 200,
+            snippets: Vec::new(),
+        }
+    }
+}
+
+/// An abbreviation and what it becomes, `[[expansion.snippet]]`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Snippet {
+    pub trigger: String,
+    /// May hold `{{date}}`, `{{time}}`, `{{clipboard}}` and `$|$`, where the caret goes.
+    pub text: String,
+    /// Only at the start of a word.
+    #[serde(skip_serializing_if = "is_false")]
+    pub word: bool,
+    /// The trigger typed with capitals gives the text capitals.
+    #[serde(skip_serializing_if = "is_false")]
+    pub propagate_case: bool,
+}
+
 impl Default for Config {
     fn default() -> Self {
         Config {
@@ -257,6 +301,7 @@ impl Default for Config {
             dropdown: Dropdown::default(),
             gestures: Gestures::default(),
             notices: Notices::default(),
+            expansion: Expansion::default(),
             profiles: Vec::new(),
             desktops: Vec::new(),
         }

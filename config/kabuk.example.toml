@@ -73,8 +73,22 @@ swipe_right = "previous_workspace"
 swipe_up = "overview"
 swipe_down = "app_grid"
 
+# Text expansion: an abbreviation typed in any program becomes the longer text.
+[expansion]
+enabled = false
+import_espanso = false    # the snippets of an installed espanso (%APPDATA%\espanso\match) too
+paste_over = 200          # longer text is pasted (the clipboard is given back), 20-2000 characters
+
+# {{date}} and {{time}} take a format ({{date:%d.%m.%Y}}), {{clipboard}} is the text copied
+# last, and $|$ is where the caret goes.
+[[expansion.snippet]]
+trigger = ":sig"
+text = "Kind regards,\n$|$"
+# word = true             # only at the start of a word
+# propagate_case = true   # :Sig and :SIG give the text capitals
+
 [wallpaper]
-kind = "windows"          # windows (your own, untouched), black, gradient, image, circuit, constellation, generated, gallery
+kind = "windows"         # windows (your own, untouched), black, gradient, image, circuit, constellation, generated, gallery
 # gallery = "wall-live/aurora-shore"   # with kind = "gallery": wall-live/… is played, wall-still/… is drawn once
 brightness = 60           # peak brightness, 10-100 %
 pause_when_hidden = true  # stop animating when covered, in full screen, in game mode, on battery
