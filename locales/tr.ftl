@@ -67,6 +67,9 @@ watchdog-gave-up-body =
 
 date-short = { $weekday } { $day } { $month }
 decimal-separator = {","}
+# How text expansion writes a date and a time without a format of their own (strftime).
+expansion-date = %d.%m.%Y
+expansion-time = %H:%M
 
 ## Bar
 

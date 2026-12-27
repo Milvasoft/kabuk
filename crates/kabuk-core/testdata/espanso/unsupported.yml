@@ -1,0 +1,53 @@
+# Matches Kabuk leaves out, each for its own reason, and one it keeps.
+matches:
+  - trigger: ":ip"
+    replace: "{{output}}"
+    vars:
+      - name: output
+        type: shell
+        params:
+          cmd: "curl https://example.com"
+
+  - trigger: ":form"
+    form: "Hello [[name]]"
+
+  - trigger: ":cat"
+    image_path: "cat.png"
+
+  - regex: ":greet\\((?P<person>.*)\\)"
+    replace: "Hi {{person}}!"
+
+  - trigger: ":tomorrow"
+    replace: "{{day}}"
+    vars:
+      - name: day
+        type: date
+        params:
+          format: "%d"
+          offset: 86400
+
+  - trigger: ":week"
+    replace: "{{week}}"
+    vars:
+      - name: week
+        type: date
+        params:
+          format: "%U"
+
+  - trigger: ":braces"
+    replace: "{{date}}"
+
+  - trigger: ":open"
+    replace: "{{date"
+
+  - trigger: ":nothing"
+
+  - trigger: ":empty"
+    replace: ""
+
+  - replace: "no trigger at all"
+
+  - just text
+
+  - trigger: ":kept"
+    replace: "still here"

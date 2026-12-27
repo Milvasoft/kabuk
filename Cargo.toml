@@ -147,6 +147,8 @@ tempfile = "3.27.0"
 # Plugins (DECISIONS D111): the downloaded zip's SHA-256, and the zip itself.
 sha2 = "0.10.9"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# An installed espanso's snippets (DECISIONS D115). No other encoding than UTF-8 is read.
+yaml-rust2 = { version = "0.13.2", default-features = false }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

@@ -1,0 +1,41 @@
+# A sample written for Kabuk's tests, in espanso's documented match format.
+global_vars:
+  - name: today
+    type: date
+    params:
+      format: "%d/%m/%Y"
+
+matches:
+  - trigger: ":espanso"
+    replace: "Hi there!"
+    label: "A greeting"
+
+  - trigger: ":adres"
+    replace: |
+      Örnek Sokak 5
+      İzmir
+
+  - trigger: "brb"
+    replace: "be right back"
+    word: true
+
+  - trigger: "alh"
+    replace: "although"
+    propagate_case: true
+
+  - triggers: [":hi", ":hello"]
+    replace: "Hello $|$!"
+
+  - trigger: ":now"
+    replace: "It's {{mytime}}"
+    vars:
+      - name: mytime
+        type: date
+        params:
+          format: "%H:%M"
+
+  - trigger: ":copy"
+    replace: "<{{ clip }}> {{today}}"
+    vars:
+      - name: clip
+        type: clipboard

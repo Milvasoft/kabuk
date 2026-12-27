@@ -10,6 +10,7 @@ pub mod config;
 pub mod desktops;
 pub mod drawer;
 pub mod dropdown;
+pub mod expansion;
 pub mod fsutil;
 pub mod fullscreen;
 pub mod genie;

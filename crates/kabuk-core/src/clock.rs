@@ -72,6 +72,18 @@ pub struct WallTime {
 }
 
 impl WallTime {
+    /// The earliest one: any time at all, where only its form matters.
+    pub const MIN: WallTime = WallTime {
+        year: 1,
+        month: 1,
+        day: 1,
+        weekday: 1,
+        hour: 0,
+        minute: 0,
+        second: 0,
+        millisecond: 0,
+    };
+
     /// Time until the next minute starts, so the clock wakes exactly once per minute.
     pub fn until_next_minute(&self) -> Duration {
         let into_minute = u64::from(self.second.min(59)) * 1000 + u64::from(self.millisecond.min(999));
