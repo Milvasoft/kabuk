@@ -36,7 +36,7 @@ const { chromium } = require("playwright");
 const root = path.resolve(__dirname, "..");
 const exe = path.join(root, "target", "debug", "examples", "bridge_stdio.exe");
 const ORIGIN = "https://kabuk.settings/";
-const PAGES = ["look", "wall", "saver", "bar", "windows", "desktops", "rules", "game", "launcher", "capture", "keys", "lang", "oled", "plugins", "about"];
+const PAGES = ["look", "wall", "saver", "bar", "windows", "desktops", "rules", "game", "launcher", "capture", "expansion", "keys", "lang", "oled", "plugins", "about"];
 const TIMEOUT = 5000;
 // Creating a wallpaper asks the model twice and checks each answer on the GPU.
 const CREATE_TIMEOUT = 120000;
@@ -766,6 +766,35 @@ async function main() {
   check(rulesIn().length === 1 && /Slack\.exe/.test(rulesIn()[0]), "rule: the first removed, the second kept");
   await page.click(`[data-rule-drop="0"]`); await settled();
   check(!/rules\.rule/.test(toml()), "rule: the last removed");
+
+  // Text expansion (PLAN M25): the switches, a snippet added with a part put in at the
+  // caret, one that has a trigger already refused, edited, removed.
+  await go("expansion");
+  await page.click(`[data-tgl="expansion.enabled"]`); await settled();
+  await page.click(`[data-tgl="expansion.import_espanso"]`); await settled();
+  check(/\[expansion\][^[]*enabled = true/.test(toml()) && /import_espanso = true/.test(toml()), "expansion: both switches written");
+  const snippetsIn = () => toml().split("[[expansion.snippet]]").slice(1);
+  await page.click("[data-snippet-new]"); await settled();
+  check(await page.locator("[data-snippet-save]").isDisabled(), "snippet: an empty one cannot be saved");
+  await page.fill("#snippet-trigger", ":sig");
+  await page.fill("#snippet-text", "Regards,\nA");
+  await page.click(`[data-snippet-part="$|$"]`); await settled();
+  await page.click(`[data-snippet-flag="word"]`); await settled();
+  check((await page.inputValue("#snippet-text")) === "Regards,\nA$|$", "snippet: the caret's mark put in, the text kept when a switch is clicked");
+  await page.click("[data-snippet-save]"); await settled();
+  check(snippetsIn().length === 1 && /trigger = ":sig"/.test(snippetsIn()[0]) && /word = true/.test(snippetsIn()[0]) && (await page.locator("[data-snippet-editor]").count()) === 0, "snippet: added");
+  await page.click("[data-snippet-new]"); await settled();
+  await page.fill("#snippet-trigger", ":sig");
+  await page.fill("#snippet-text", "B");
+  check(await page.locator("[data-snippet-save]").isDisabled(), "snippet: a trigger in use cannot be saved");
+  await page.click("[data-snippet-cancel]"); await settled();
+  await page.click(`[data-snippet-edit="0"]`); await settled();
+  await page.fill("#snippet-trigger", ":s");
+  await page.click("[data-snippet-save]"); await settled();
+  check(snippetsIn().length === 1 && /trigger = ":s"/.test(snippetsIn()[0]), "snippet: edited in place");
+  if (shots) await page.screenshot({ path: path.join(shots, "expansion.png") });
+  await page.click(`[data-snippet-drop="0"]`); await settled();
+  check(snippetsIn().length === 0, "snippet: the last removed");
 
   // Check for updates: Kabuk's latest GitHub release is asked for and what it said shown
   // (up to date, a newer version, or GitHub unreachable when offline).

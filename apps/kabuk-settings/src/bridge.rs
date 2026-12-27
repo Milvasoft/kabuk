@@ -633,8 +633,9 @@ impl Bridge {
     }
 
     /// Every setting back to its default, shortcuts and window rules too (PLAN M19 U20).
-    /// The layout profiles are kept: saved windows rather than settings, as the app grid's
-    /// arrangement, the created wallpapers and the API keys, which are not in the file.
+    /// The layout profiles and the text snippets are kept: saved windows and the user's own
+    /// texts rather than settings, as the app grid's arrangement, the created wallpapers and
+    /// the API keys, which are not in the file.
     fn reset_settings(&self) -> Value {
         let cfg = self.config();
         let i18n = kabuk_win::system::i18n(Some(&cfg));
@@ -653,6 +654,14 @@ impl Bridge {
                 Ok(with) => text = with,
                 // Kept in the backup either way.
                 Err(e) => tracing::warn!(error = %e, "saved desktops not kept by the reset"),
+            }
+        }
+        if !cfg.expansion.snippets.is_empty() {
+            let snippets = serde_json::to_value(&cfg.expansion.snippets).unwrap_or(Value::Null);
+            match config::edit::set(&text, "expansion.snippet", &snippets) {
+                Ok(with) => text = with,
+                // Kept in the backup either way.
+                Err(e) => tracing::warn!(error = %e, "snippets not kept by the reset"),
             }
         }
         self.replace_settings(&text, "reset", &i18n)
@@ -1375,6 +1384,47 @@ mod tests {
         assert_eq!(r["at"], "windows.shown_workspaces", "{r}");
     }
 
+    /// PLAN M25: the snippets are written as the page sends them, lines, quotes and all, and
+    /// come back in the state; one refused names its field and leaves the file alone; the
+    /// last one removed takes the list out of the file.
+    #[test]
+    fn snippets_are_written_as_the_page_sends_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let b = bridge(&dir, None);
+        let list = json!([
+            { "trigger": ":sig", "text": "Saygılarımla,\n\"A\" \\ $|$" },
+            { "trigger": "btw ", "text": "by the way ", "word": true, "propagate_case": true },
+        ]);
+        let set = |value: &Value| reply(&b, json!({"op": "set", "path": "expansion.snippet", "value": value}));
+        let r = set(&list);
+        assert_eq!(r["op"], "state", "{r}");
+        let shown = &r["config"]["expansion"]["snippet"];
+        assert_eq!(shown[0]["text"], list[0]["text"], "{r}");
+        assert_eq!(shown[1]["trigger"], "btw ", "{r}");
+        let read = b.config().expansion.snippets;
+        assert_eq!(read[0].text, "Saygılarımla,\n\"A\" \\ $|$");
+        assert!(!read[0].word && read[1].word && read[1].propagate_case);
+
+        let before = std::fs::read_to_string(&b.config_file).unwrap();
+        for (bad, at) in [
+            (
+                json!([{ "trigger": ":a", "text": "x" }, { "trigger": ":a", "text": "y" }]),
+                "expansion.snippet[1].trigger",
+            ),
+            (json!([{ "trigger": " ", "text": "x" }]), "expansion.snippet[0].trigger"),
+            (json!([{ "trigger": ":a", "text": "" }]), "expansion.snippet[0].text"),
+        ] {
+            let r = set(&bad);
+            assert_eq!((r["op"].as_str(), r["at"].as_str()), (Some("refused"), Some(at)), "{r}");
+        }
+        assert_eq!(std::fs::read_to_string(&b.config_file).unwrap(), before);
+
+        let r = set(&Value::Null);
+        assert_eq!(r["op"], "state", "{r}");
+        assert!(b.config().expansion.snippets.is_empty());
+        assert!(!std::fs::read_to_string(&b.config_file).unwrap().contains("snippet"));
+    }
+
     /// PLAN M19 U20: the workspaces' names and do not disturb are written as the page sends
     /// them and come back in the state; a name list of the wrong kind is refused at its key.
     #[test]
@@ -1802,9 +1852,11 @@ command = \"evil.exe\"
     #[test]
     fn every_setting_goes_back_to_its_default_and_can_come_back() {
         let dir = tempfile::tempdir().unwrap();
-        let mine = "schema = 1\n# mine\n[windows]\ngap = 12\n[shortcuts]\nlauncher = [\"Win+Shift+R\"]\n[[rules.rule]]\nexe = \"Discord.exe\"\nworkspace = 5\n[[profile]]\nname = \"Kodlama\"\n[[profile.window]]\nexe = \"Code.exe\"\nopen = 'C:\\Code\\Code.exe'\nmonitor = 1\nworkspace = 2\n[[desktop]]\nname = \"Aksam\"\n[[desktop.window]]\nexe = \"a.exe\"\nopen = 'a.exe'\nmonitor = 1\nworkspace = 1\n";
+        let mine = "schema = 1\n# mine\n[windows]\ngap = 12\n[shortcuts]\nlauncher = [\"Win+Shift+R\"]\n[[rules.rule]]\nexe = \"Discord.exe\"\nworkspace = 5\n[[profile]]\nname = \"Kodlama\"\n[[profile.window]]\nexe = \"Code.exe\"\nopen = 'C:\\Code\\Code.exe'\nmonitor = 1\nworkspace = 2\n[[desktop]]\nname = \"Aksam\"\n[[desktop.window]]\nexe = \"a.exe\"\nopen = 'a.exe'\nmonitor = 1\nworkspace = 1\n[expansion]\nenabled = true\n[[expansion.snippet]]\ntrigger = \":sig\"\ntext = \"Regards,\\nA\"\nword = true\n";
         let b = bridge(&dir, Some(mine));
         assert_eq!(b.config().profiles.len(), 1, "the profile reads");
+        let snippets = b.config().expansion.snippets;
+        assert_eq!(snippets.len(), 1, "the snippet reads");
         let s = reply(&b, json!({ "op": "settings-reset" }));
         let backup = dir.path().join("kabuk.toml.bak");
         assert_eq!(
@@ -1820,6 +1872,8 @@ command = \"evil.exe\"
         assert_eq!(now.profiles.len(), 1);
         assert_eq!(now.profiles[0].name, "Kodlama");
         assert_eq!(now.desktops[0].name, "Aksam", "the saved desktops too (D101)");
+        assert_eq!(now.expansion.snippets, snippets, "the user's texts too (D115)");
+        assert!(!now.expansion.enabled, "but text expansion is off, as by default");
         assert_eq!(std::fs::read_to_string(&backup).unwrap(), mine);
         reply(&b, json!({ "op": "settings-import", "backup": true }));
         assert_eq!(std::fs::read_to_string(&b.config_file).unwrap(), mine);

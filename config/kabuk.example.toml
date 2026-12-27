@@ -88,7 +88,7 @@ text = "Kind regards,\n$|$"
 # propagate_case = true   # :Sig and :SIG give the text capitals
 
 [wallpaper]
-kind = "windows"         # windows (your own, untouched), black, gradient, image, circuit, constellation, generated, gallery
+kind = "windows"          # windows (your own, untouched), black, gradient, image, circuit, constellation, generated, gallery
 # gallery = "wall-live/aurora-shore"   # with kind = "gallery": wall-live/… is played, wall-still/… is drawn once
 brightness = 60           # peak brightness, 10-100 %
 pause_when_hidden = true  # stop animating when covered, in full screen, in game mode, on battery

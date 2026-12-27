@@ -19,6 +19,7 @@
     ruleForm: null, // the rule being added (index null) or edited, as its fields read
     rulePicking: false, // the open windows listed to fill the rule from
     ruleWindows: null, // null: asked, not answered; else [{ exe, class, title }]
+    snippetForm: null, // the snippet being added (index null) or edited, as its fields read
     capture: null, // { path, index, mods } while a shortcut is being pressed
     refused: null,
     pending: null, // what a picked file or folder is for
@@ -49,7 +50,7 @@
   const LOOK_NAMES = { a: "ada", b: "cizgi", c: "devre", d: "ray", e: "konsol", f: "rihtim", g: "etkinlik", h: "pano", i: "izgara", j: "defter", l: "damla", m: "cam" };
   const DIM_MIN = 10, DIM_MAX = 3600, DIM_PRESETS = [30, 60, 120];
   const SAVER_WAITS = [3, 5, 10, 15];
-  const RANGES = { height: [24, 72], tray: [0, 12], gap: [0, 32], bright: [10, 100, 5], dropdown: [20, 90, 5], workspaces: [1, 9], drift: [1, 120], minWidth: [1, 16384], border: [1, 20] };
+  const RANGES = { height: [24, 72], tray: [0, 12], gap: [0, 32], bright: [10, 100, 5], dropdown: [20, 90, 5], workspaces: [1, 9], drift: [1, 120], minWidth: [1, 16384], border: [1, 20], paste: [20, 2000, 10] };
 
   const cfg = () => S.config;
   const at = (root, path) => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), root);
@@ -179,7 +180,7 @@
   document.addEventListener("keyup", onKey, true);
 
   /* ---------- pages ---------- */
-  const navItems = [["look", "app"], ["wall", "image"], ["saver", "lock"], ["bar", "tile"], ["windows", "tile"], ["desktops", "app"], ["rules", "file"], ["game", "pad"], ["launcher", "search"], ["capture", "shot-area", `data-tour="nav-capture"`], ["keys", "term"], ["lang", "globe"], ["oled", "shield"], ["plugins", "down"], ["about", "cube"]];
+  const navItems = [["look", "app"], ["wall", "image"], ["saver", "lock"], ["bar", "tile"], ["windows", "tile"], ["desktops", "app"], ["rules", "file"], ["game", "pad"], ["launcher", "search"], ["capture", "shot-area", `data-tour="nav-capture"`], ["expansion", "term", `data-tour="nav-expansion"`], ["keys", "term"], ["lang", "globe"], ["oled", "shield"], ["plugins", "down"], ["about", "cube"]];
 
   function lookPage() {
     const c = code();
@@ -864,6 +865,89 @@
         <div class="chips" role="group" aria-label="${t("setCapPinned")}">${tools}</div></div>`;
   }
 
+  /* ---------- text expansion (PLAN M25, DECISIONS D115) ---------- */
+  const snippets = () => cfg().expansion.snippet || [];
+  // What a snippet's text may have in it, put in at the caret by its button.
+  const SNIPPET_PARTS = [["{{date}}", "setExpDate"], ["{{time}}", "setExpTime"], ["{{clipboard}}", "setExpClipboard"], ["$|$", "setExpCaret"]];
+  const SNIPPET_SWITCHES = [["word", "setExpWord", "setExpWordH"], ["propagate_case", "setExpCase", "setExpCaseH"]];
+  /** A snippet as the editor's fields read it. */
+  const snippetDraft = (s = {}, index = null) => ({ index, trigger: s.trigger || "", text: s.text || "", word: !!s.word, propagate_case: !!s.propagate_case });
+  /** What keeps the snippet from being saved, by field. */
+  function snippetProblems(f) {
+    const p = {};
+    if (!f.trigger.trim()) p.trigger = t("setExpNeedTrigger");
+    else if (snippets().some((s, i) => i !== f.index && s.trigger === f.trigger)) p.trigger = t("setExpTaken");
+    if (!f.text) p.text = t("setExpNeedText");
+    return p;
+  }
+  /** The snippet the fields make, as kabuk.toml takes it. The trigger stays as typed: a
+      space at its end may be meant ("btw " waits for the word to end). */
+  function snippetOf(f) {
+    const s = { trigger: f.trigger, text: f.text };
+    for (const [k] of SNIPPET_SWITCHES) if (f[k]) s[k] = true;
+    return s;
+  }
+  /* The first words of a text, on one line. */
+  function snippetStart(text) {
+    const MOST = 80;
+    const line = [...text.replace(/\s+/g, " ").trim()];
+    return escapeHtml(line.length > MOST ? line.slice(0, MOST).join("") + "…" : line.join(""));
+  }
+  function snippetEditor() {
+    const f = ui.snippetForm;
+    const parts = SNIPPET_PARTS.map(([part, name]) => `<button type="button" class="chip" data-snippet-part="${escapeHtml(part)}">${t(name)}</button>`).join("");
+    const switches = SNIPPET_SWITCHES.map(([k, label, hint]) => row(t(label), t(hint), `<button class="tgl" type="button" role="switch" aria-checked="${f[k]}" aria-label="${escapeHtml(t(label))}" data-snippet-flag="${k}" data-tour="expansion-${k.replace("propagate_", "")}"></button>`)).join("");
+    // The line break after <textarea> is HTML's own: without it one at the text's start is lost.
+    return `<div class="set-grp rule-edit" data-snippet-editor>
+        ${row(t("setExpTrigger"), t("setExpTriggerH"), `<span class="num"><input type="text" id="snippet-trigger" data-snippet-field="trigger" spellcheck="false" autocomplete="off" style="width:200px" value="${escapeHtml(f.trigger)}" placeholder="${escapeHtml(t("setExpTriggerPh"))}" aria-label="${escapeHtml(t("setExpTrigger"))}" aria-describedby="snippet-trigger-h" data-tour="expansion-trigger"></span>`)}
+        <span class="h" id="snippet-trigger-h" data-snippet-note="trigger" role="status"></span>
+        <span class="gl">${t("setExpText")}. ${t("setExpTextH")}</span>
+        <textarea class="gen-in" id="snippet-text" data-snippet-field="text" rows="5" style="resize:vertical" aria-label="${escapeHtml(t("setExpText"))}" aria-describedby="snippet-text-h" data-tour="expansion-text">
+${escapeHtml(f.text)}</textarea>
+        <span class="h" id="snippet-text-h" data-snippet-note="text" role="status"></span>
+        <div class="chips" role="group" aria-label="${escapeHtml(t("setExpInsert"))}" data-tour="expansion-parts">${parts}</div>
+        ${switches}
+        ${refusalFor("expansion.snippet")}
+        <div><button class="set-btn" type="button" data-snippet-save data-tour="expansion-save">${f.index == null ? t("setAdd") : t("setSave")}</button> <button class="set-btn ghost" type="button" data-snippet-cancel>${t("setCancel")}</button></div></div>`;
+  }
+  /* The editor's state from its fields, without drawing it again (the caret stays). */
+  function checkSnippet() {
+    const f = ui.snippetForm;
+    if (!f || !document.querySelector("[data-snippet-editor]")) return;
+    const p = snippetProblems(f);
+    for (const k of ["trigger", "text"]) {
+      document.getElementById(`snippet-${k}`).setAttribute("aria-invalid", String(!!p[k]));
+      document.querySelector(`[data-snippet-note="${k}"]`).textContent = p[k] || "";
+    }
+    document.querySelector("[data-snippet-save]").disabled = Object.keys(p).length > 0;
+  }
+  /* Puts a part in the text where the caret is, which then stands after it. */
+  function insertPart(part) {
+    const field = document.getElementById("snippet-text");
+    if (!field || !ui.snippetForm) return;
+    field.setRangeText(part, field.selectionStart, field.selectionEnd, "end");
+    ui.snippetForm.text = field.value;
+    field.focus();
+    checkSnippet();
+  }
+  function expansionPage() {
+    const x = cfg().expansion;
+    const f = ui.snippetForm;
+    // The first row's buttons stand for all of them.
+    const tour = (i, name) => (i === 0 ? ` data-tour="${name}"` : "");
+    const list = snippets().map((s, i) => row(`<code>${escapeHtml(s.trigger)}</code>`, snippetStart(s.text), `<span style="display:flex;gap:10px"><button type="button" class="linkish" data-snippet-edit="${i}" aria-label="${escapeHtml(`${t("setEdit")}: ${s.trigger}`)}"${tour(i, "expansion-edit")}>${t("setEdit")}</button><button type="button" class="linkish" data-snippet-drop="${i}" aria-label="${escapeHtml(`${t("setRemove")}: ${s.trigger}`)}"${tour(i, "expansion-remove")}>${t("setRemove")}</button></span>`)
+      + (f && f.index === i ? snippetEditor() : "")).join("");
+    const add = f ? (f.index == null ? snippetEditor() : "") : `<div><button class="set-btn" type="button" data-snippet-new data-tour="expansion-add">${t("setExpNew")}</button></div>`;
+    const chars = " " + t("setExpChars");
+    const paste = `<span class="rng"><input type="range" id="exp-paste" data-range="expansion.paste_over" data-unit="${escapeHtml(chars)}" min="${RANGES.paste[0]}" max="${RANGES.paste[1]}" step="${RANGES.paste[2]}" value="${x.paste_over}" aria-label="${escapeHtml(t("setExpPaste"))}" data-tour="expansion-paste-over"><span class="v" data-v="exp-paste">${x.paste_over}${chars}</span></span>`;
+    return head(t("navExpansion"), t("setExpDesc")) + `
+      <div class="set-grp">${tgl("expansion.enabled", t("setExpOn"), t("setExpOnH"), `data-tour="expansion-enabled"`)}</div>
+      <div class="set-grp"><span class="gl">${t("setExpList")}</span>${list || (f ? "" : `<div class="set-row"><span>${t("setExpNone")}</span></div>`)}
+        ${add}${f ? "" : refusalFor("expansion.snippet")}</div>
+      <div class="set-grp">${tgl("expansion.import_espanso", t("setExpEspanso"), t("setExpEspansoH"), `data-tour="expansion-import-espanso"`)}
+      ${rowFor("expansion.paste_over", t("setExpPaste"), t("setExpPasteH"), paste)}</div>`;
+  }
+
   const dimLabel = (sec) => sec % 60 === 0 ? `${sec / 60} ${t("unitM")}` : `${sec} ${t("unitS")}`;
   function dimRow() {
     const o = cfg().oled;
@@ -967,7 +1051,7 @@
     return `<div>${check}${open}</div>${said ? `<div class="note" data-update-said="${u.state}">${escapeHtml(said)}</div>` : ""}`;
   }
 
-  const PAGES = { look: lookPage, wall: wallPage, saver: saverPage, bar: barPage, windows: windowsPage, desktops: desktopsPage, plugins: pluginsPage, rules: rulesPage, game: gamePage, launcher: launcherPage, capture: capturePage, keys: keysPage, lang: langPage, oled: oledPage, about: aboutPage };
+  const PAGES = { look: lookPage, wall: wallPage, saver: saverPage, bar: barPage, windows: windowsPage, desktops: desktopsPage, plugins: pluginsPage, rules: rulesPage, game: gamePage, launcher: launcherPage, capture: capturePage, expansion: expansionPage, keys: keysPage, lang: langPage, oled: oledPage, about: aboutPage };
 
   /* ---------- search (PLAN M19 U20) ---------- */
   /* Settings found by their label, hint and page in the language in use: every page drawn
@@ -975,7 +1059,7 @@
      new row is found without more work. A hit opens its page at the setting. */
   const FINDABLE = ".set-row, .set-grp > .gl, .chip, .keys > div:nth-child(odd), .theme-card, .saver";
   // The page state a page opens with (as a click in the menu leaves it).
-  const OPENED = { refused: null, capture: null, ruleForm: null, rulePicking: false, dimCustom: null, fileMsg: null, confirmReset: false, wallTab: "pick" };
+  const OPENED = { refused: null, capture: null, ruleForm: null, rulePicking: false, snippetForm: null, dimCustom: null, fileMsg: null, confirmReset: false, wallTab: "pick" };
   let searchIndex = null; // { of: S, entries }, drawn again when the state changes
   const textOf = (el) => {
     if (!el) return "";
@@ -1076,12 +1160,13 @@
     if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
     if (caret && caret[0] != null) { try { document.getElementById(focused)?.setSelectionRange(caret[0], caret[1]); } catch { /* not a text field */ } }
     checkRule();
+    checkSnippet();
     document.title = t("setBrand");
   }
 
   /* ---------- input ---------- */
   function openPage(page) {
-    ui.page = page; ui.refused = null; ui.capture = null; capture(false); ui.ruleForm = null; ui.rulePicking = false; ui.dimCustom = null;
+    ui.page = page; ui.refused = null; ui.capture = null; capture(false); ui.ruleForm = null; ui.rulePicking = false; ui.snippetForm = null; ui.dimCustom = null;
     ui.fileMsg = null; ui.confirmReset = false; ui.search = "";
     if (ui.page === "about" || ui.page === "wall" || ui.page === "rules") post({ op: "info" });
     render();
@@ -1231,6 +1316,32 @@
       set("rules.rule", left.length ? left : null);
       return;
     }
+    if (on("[data-snippet-new]") || (el = on("[data-snippet-edit]"))) {
+      const i = el ? Number(el.dataset.snippetEdit) : null;
+      ui.snippetForm = snippetDraft(i == null ? {} : snippets()[i], i);
+      ui.refused = null;
+      render();
+      document.getElementById("snippet-trigger")?.focus();
+      return;
+    }
+    if ((el = on("[data-snippet-part]"))) { insertPart(el.dataset.snippetPart); return; }
+    if ((el = on("[data-snippet-flag]"))) { ui.snippetForm[el.dataset.snippetFlag] = !ui.snippetForm[el.dataset.snippetFlag]; render(); return; }
+    if (on("[data-snippet-cancel]")) { ui.snippetForm = null; ui.refused = null; render(); return; }
+    if (on("[data-snippet-save]")) {
+      const f = ui.snippetForm;
+      if (Object.keys(snippetProblems(f)).length) return;
+      const list = [...snippets()];
+      if (f.index == null) list.push(snippetOf(f));
+      else list[f.index] = snippetOf(f);
+      // The editor stays open until the snippet is saved: a refusal is shown in it.
+      set("expansion.snippet", list);
+      return;
+    }
+    if ((el = on("[data-snippet-drop]"))) {
+      const left = snippets().filter((_, i) => i !== Number(el.dataset.snippetDrop));
+      set("expansion.snippet", left.length ? left : null);
+      return;
+    }
     // A click elsewhere ends a shortcut capture.
     if (ui.capture) { ui.capture = null; capture(false); render(); }
   });
@@ -1255,6 +1366,10 @@
     if (el.dataset.ruleField && ui.ruleForm) {
       ui.ruleForm[el.dataset.ruleField] = el.value;
       checkRule();
+    }
+    if (el.dataset.snippetField && ui.snippetForm) {
+      ui.snippetForm[el.dataset.snippetField] = el.value;
+      checkSnippet();
     }
   });
   document.addEventListener("change", (e) => {
@@ -1296,6 +1411,7 @@
         ui.refused = null;
         // A rule saved (or removed): its editor closes.
         if (m.saved === "rules.rule") { ui.ruleForm = null; ui.rulePicking = false; }
+        if (m.saved === "expansion.snippet") ui.snippetForm = null;
         if (m.applied_wall) {
           ui.gen = { ...ui.gen, phase: "idle" };
           ui.wallTab = "pick";
