@@ -842,7 +842,7 @@ async function main() {
   check(toml() === kept, "settings: and it can be undone");
   await page.click("[data-reset-all]"); await settled();
   const question = await page.locator("[data-reset-confirm][role=alertdialog]").innerText().catch(() => "");
-  check(question.includes("kabuk.toml.bak") && question.includes("Düzen profillerin kalır") && toml() === kept && (await page.evaluate(() => document.activeElement.hasAttribute("data-reset-all-no"))), `reset all: asks first, says what is kept (${question.replace(/\n/g, " ")})`);
+  check(question.includes("kabuk.toml.bak") && question.includes("Düzen profillerin ve metin parçaların kalır") && toml() === kept && (await page.evaluate(() => document.activeElement.hasAttribute("data-reset-all-no"))), `reset all: asks first, says what is kept (${question.replace(/\n/g, " ")})`);
   if (shots) await page.screenshot({ path: path.join(shots, "about-reset.png") });
   await page.click("[data-reset-all-no]"); await settled();
   check((await page.locator("[data-reset-confirm]").count()) === 0 && toml() === kept, "reset all: Cancel changes nothing");
