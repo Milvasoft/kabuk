@@ -500,33 +500,84 @@
   /* Plugins (DECISIONS D111): programs of their own that Kabuk installs, starts and gives its
      look to. The installed ones are listed at once; the catalog only when asked for, since it
      comes from GitHub. */
+  /** A plugin's picture: the file manager as a small window in the look's own icons, any
+      other as Kabuk's app mark (DECISIONS D119). */
+  function pluginArt(id) {
+    if (id !== "files") return `<div class="plg-art" aria-hidden="true">${icon("app")}</div>`;
+    const draw = (kind) => A.systemIcon(kind, code(), S.mode);
+    return `<div class="plg-art files" aria-hidden="true"><div class="pw">
+        <div class="pt"><i class="on"></i><i></i><em></em></div>
+        <div class="ps"><i class="on"></i><i></i><i></i><i></i></div>
+        <div class="pf">${["folder", "folder", "image", "archive", "text", "video"].map((k) => `<span>${draw(k)}<i></i></span>`).join("")}</div>
+      </div></div>`;
+  }
+  /** What to press to use an installed plugin: the launcher, and Win+E for a file manager
+      that opens the folders. */
+  function pluginUse(x) {
+    const chord = (cfg().shortcuts.launcher || [])[0];
+    const step = (keys, words, off = "") => `<li${off}><span class="keys-in">${keys}</span><span>${words}</span></li>`;
+    const steps = [
+      chord ? step(kbds(chord), escapeHtml(tv("plUseLauncher", x.name))) : "",
+      x.can_default ? step(kbds("Win+E"), t(x.is_default ? "plUseFolders" : "plUseFoldersOff"), x.is_default ? "" : ` class="off"`) : "",
+    ].join("");
+    return steps ? `<div class="plg-use"><b>${t("plUse")}</b><ul>${steps}</ul></div>` : "";
+  }
+  /** A plugin's card: what it is, where it stands, the one thing to do next, how it is used. */
+  function pluginCard(x, p) {
+    const id = escapeHtml(x.id);
+    const mb = (b) => (b / 1048576).toFixed(b < 10485760 ? 1 : 0).replace(".", t("decimalSeparator")) + " MB";
+    const busy = p.busy === x.id;
+    const gone = x.installed && x.for_this_pc && x.standing === "update";
+    const state = !x.installed ? "" : gone ? ["new", t("plStateUpdate")] : ["on", t("plStateOn")];
+    const off = p.busy ? " disabled" : "";
+    const size = x.size ? ` · ${mb(x.size)}` : "";
+    const main = [
+      x.standing === "not-installed" && x.for_this_pc ? `<button class="set-btn" type="button" data-plugin-install="${id}"${off}>${t("plInstall")}${size}</button>` : "",
+      gone ? `<button class="set-btn" type="button" data-plugin-install="${id}"${off}>${escapeHtml(tv("plUpdate", x.listed))}</button>` : "",
+      x.installed ? `<button type="button" class="set-btn${gone ? " ghost" : ""}" data-plugin-open="${id}">${t("plOpen")}</button>` : "",
+    ].join("");
+    const asked = ui.pluginRemoving === x.id && x.installed;
+    const remove = !x.installed || asked ? "" : `<button type="button" class="linkish" data-plugin-remove-ask="${id}"${busy ? " disabled" : ""}>${t("setRemove")}</button>`;
+    const confirm = asked ? `<div class="note" role="alertdialog" aria-labelledby="plg-rm-${id}">
+        <b id="plg-rm-${id}">${escapeHtml(tv("plRemoveQ", x.name))}</b>${x.is_default ? `<p>${t("plRemoveDefault")}</p>` : ""}
+        <div class="plg-do"><button class="set-btn" type="button" data-plugin-remove="${id}">${t("setRemove")}</button><button class="set-btn ghost" type="button" data-plugin-keep>${t("setCancel")}</button></div></div>` : "";
+    const prog = busy && ui.pluginProgress && ui.pluginProgress.id === x.id ? ui.pluginProgress : null;
+    const part = prog && prog.total ? Math.min(100, Math.round((prog.got / prog.total) * 100)) : null;
+    const said = !prog ? "…" : prog.total ? `${mb(prog.got)} / ${mb(prog.total)}` : mb(prog.got);
+    const bar = busy ? `<div class="plg-bar"><div class="track" role="progressbar" aria-label="${escapeHtml(x.name)}" aria-valuemin="0" aria-valuemax="100"${part === null ? "" : ` aria-valuenow="${part}"`}><i style="width:${part ?? 0}%"></i></div><span>${escapeHtml(tv("plProgress", said))}</span></div>` : "";
+    const facts = [
+      x.theme ? `<span>${icon("sparkle")}${t("plTheme")}</span>` : "",
+      x.for_this_pc ? "" : `<span class="warn">${icon("x")}${t("plNotForPc")}</span>`,
+    ].join("");
+    const small = [
+      x.installed ? tv("plInstalled", x.installed) : x.listed ? tv("plAvailable", x.listed) : "",
+      x.license ? tv("plLicense", x.license) : "",
+    ].filter(Boolean).map(escapeHtml).join(" · ");
+    const source = x.source ? `<button type="button" class="linkish" data-plugin-source="${id}">${t("plSource")}</button>` : "";
+    const byDefault = x.can_default && !busy
+      ? row(t("plDefault"), t("plDefaultH"), `<button class="tgl" type="button" role="switch" aria-checked="${!!x.is_default}" aria-label="${t("plDefault")}" data-plugin-default="${id}" data-on="${!x.is_default}"></button>`)
+      : "";
+    return `<section class="plg" data-plugin="${id}">${pluginArt(x.id)}
+      <div class="plg-b"><div class="plg-h"><h4>${escapeHtml(x.name)}</h4>${state ? `<span class="plg-st ${state[0]}">${state[0] === "on" ? icon("check") : ""}${state[1]}</span>` : ""}</div>
+        ${x.description ? `<p>${escapeHtml(x.description)}</p>` : ""}
+        ${facts ? `<div class="plg-facts">${facts}</div>` : ""}
+        ${bar || `<div class="plg-do">${main}${remove}</div>`}${confirm}
+        <div class="plg-small">${small}${source ? ` ${source}` : ""}</div></div>
+      ${x.installed && !busy ? `<div class="plg-more">${pluginUse(x)}${byDefault}</div>` : ""}</section>`;
+  }
   function pluginsPage() {
     // Store packages may not install programs from elsewhere (DECISIONS D111, as D89).
     if (S.store) return head(t("navPlugins"), t("plDesc")) + `<div class="note">${escapeHtml(t("plStore"))}</div>`;
     if (!ui.plugins && !ui.pluginsAsked) { ui.pluginsAsked = true; post({ op: "plugins" }); }
     const p = ui.plugins || { items: [], fetched: false, busy: null, error: null };
-    const mb = (b) => (b / 1048576).toFixed(1).replace(".", t("decimalSeparator")) + " MB";
-    const cards = p.items.map((x) => {
-      const busy = p.busy === x.id;
-      const prog = busy && ui.pluginProgress && ui.pluginProgress.id === x.id ? ui.pluginProgress : null;
-      const state = busy ? escapeHtml(tv("plProgress", prog ? (prog.total ? `${mb(prog.got)} / ${mb(prog.total)}` : mb(prog.got)) : "…"))
-        : x.installed ? escapeHtml(tv("plInstalled", x.installed)) : x.listed ? escapeHtml(tv("plAvailable", x.listed)) : "";
-      const hint = [escapeHtml(x.description), state, x.is_default ? escapeHtml(t("plIsDefault")) : "", x.theme ? escapeHtml(t("plTheme")) : "", x.license ? escapeHtml(tv("plLicense", x.license)) : "", x.for_this_pc ? "" : escapeHtml(t("plNotForPc"))].filter(Boolean).join(" · ");
-      const id = escapeHtml(x.id);
-      const buttons = [
-        x.installed ? `<button type="button" class="linkish" data-plugin-open="${id}">${t("plOpen")}</button>` : "",
-        x.can_default && !busy ? `<button class="set-btn${x.is_default ? " ghost" : ""}" type="button" data-plugin-default="${id}" data-on="${!x.is_default}">${x.is_default ? t("plDefaultOff") : t("plDefaultOn")}</button>` : "",
-        x.standing === "not-installed" && x.for_this_pc ? `<button class="set-btn" type="button" data-plugin-install="${id}"${p.busy ? " disabled" : ""}>${t("plInstall")}</button>` : "",
-        x.standing === "update" && x.for_this_pc ? `<button class="set-btn" type="button" data-plugin-install="${id}"${p.busy ? " disabled" : ""}>${escapeHtml(tv("plUpdate", x.listed))}</button>` : "",
-        x.source ? `<button type="button" class="linkish" data-plugin-source="${id}">${t("plSource")}</button>` : "",
-        x.installed ? `<button type="button" class="linkish" data-plugin-remove="${id}"${busy ? " disabled" : ""}>${t("setRemove")}</button>` : "",
-      ].filter(Boolean).join("");
-      return `<div class="set-grp" data-plugin="${id}">${row(escapeHtml(x.name), hint, `<span style="display:flex;gap:10px;align-items:center">${buttons}</span>`)}</div>`;
-    }).join("");
-    const none = p.items.length ? "" : `<div class="set-grp"><div class="set-row"><span>${t("plNone")}</span></div></div>`;
-    const ask = p.fetched ? "" : `<div class="set-grp">${row(t("plCatalog"), t("plCatalogH"), `<button class="set-btn ghost" type="button" data-plugins-catalog${ui.pluginsFetching ? " disabled" : ""}>${t("plCatalogBtn")}</button>`)}</div>`;
+    const catalog = (kind, words) => `<button class="set-btn${kind}" type="button" data-plugins-catalog${ui.pluginsFetching ? " disabled" : ""}>${ui.pluginsFetching ? t("plLooking") : words}</button>`;
     const error = p.error ? `<div class="note" role="alert" style="color:var(--err-fg)">${escapeHtml(tv("plError", p.error))}</div>` : "";
-    return head(t("navPlugins"), t("plDesc")) + cards + none + ask + error;
+    // Nothing here yet: what plugins are, in a picture, and the one button that shows them.
+    const steps = [["search", "plStep1"], ["down", "plStep2"], ["open", "plStep3"]].map(([i, k], n) => `<li><span>${icon(i)}</span><b>${n + 1}. ${t(k)}</b></li>`).join("");
+    const none = p.items.length ? "" : `<section class="plg-none"><h4>${t(p.fetched ? "plEmpty" : "plNone")}</h4>
+      ${p.fetched ? "" : `<ol>${steps}</ol>${catalog("", t("plCatalogBtn"))}<p>${t("plCatalogH")}</p>`}</section>`;
+    const more = p.items.length && !p.fetched ? `<div class="set-grp">${row(t("plCatalog"), t("plCatalogH"), catalog(" ghost", t("plCatalogMore")))}</div>` : "";
+    return head(t("navPlugins"), t("plDesc")) + error + p.items.map((x) => pluginCard(x, p)).join("") + none + more;
   }
 
   function desktopsPage() {
@@ -1334,7 +1385,9 @@ ${escapeHtml(f.text)}</textarea>
     if (on("[data-plugins-catalog]")) { ui.pluginsFetching = true; render(); post({ op: "plugins-catalog" }); return; }
     if ((el = on("[data-plugin-install]"))) { ui.pluginProgress = null; post({ op: "plugin-install", id: el.dataset.pluginInstall }); return; }
     if ((el = on("[data-plugin-default]"))) { post({ op: "plugin-default", id: el.dataset.pluginDefault, on: el.dataset.on === "true" }); return; }
-    if ((el = on("[data-plugin-remove]"))) { post({ op: "plugin-remove", id: el.dataset.pluginRemove }); return; }
+    if ((el = on("[data-plugin-remove-ask]"))) { ui.pluginRemoving = el.dataset.pluginRemoveAsk; render(); return; }
+    if (on("[data-plugin-keep]")) { ui.pluginRemoving = null; render(); return; }
+    if ((el = on("[data-plugin-remove]"))) { ui.pluginRemoving = null; post({ op: "plugin-remove", id: el.dataset.pluginRemove }); return; }
     if ((el = on("[data-plugin-open]"))) { post({ op: "plugin-open", id: el.dataset.pluginOpen }); return; }
     if ((el = on("[data-plugin-source]"))) { post({ op: "plugin-source", id: el.dataset.pluginSource }); return; }
     if ((el = on("[data-set]"))) { set(el.dataset.set, JSON.parse(el.dataset.val)); return; }

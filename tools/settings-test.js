@@ -100,7 +100,7 @@ async function main() {
   fs.writeFileSync(pluginCatalog, JSON.stringify({ plugins: [{
     id: "files", name: { tr: "Dosya yöneticisi", en: "File manager" }, description: { tr: "Sekmeler ve önizlemeler" },
     version: "1.2.1", license: "MIT", source: "https://github.com/Milvasoft/rustyfiles", exe: "rustyfiles.exe", theme: true, default_folders: true,
-    files: { x64: { url: "https://github.com/Milvasoft/rustyfiles/releases/download/x/y.zip", sha256: "0".repeat(64), size: 10 } },
+    files: { x64: { url: "https://github.com/Milvasoft/rustyfiles/releases/download/x/y.zip", sha256: "0".repeat(64), size: 57093013 } },
   }] }));
   process.env.KABUK_PLUGINS_CATALOG = pluginCatalog;
   const bridge = spawn(exe, ["--config", config, "--state-dir", dir, "--resources", res], { stdio: ["pipe", "pipe", "inherit"] });
@@ -905,20 +905,38 @@ async function main() {
   // can be opened and removed.
   await go("plugins");
   const pluginsText = async () => page.locator(".set-main").innerText();
-  check((await pluginsText()).includes("Kurulu eklenti yok") && (await page.locator("[data-plugins-catalog]").count()) === 1, "plugins: none installed, the catalog not asked for");
+  check((await pluginsText()).includes("Henüz eklentin yok") && (await page.locator("[data-plugins-catalog]").count()) === 1, "plugins: none installed, the catalog not asked for");
+  check((await page.locator(".plg-none li").count()) === 3 && (await pluginsText()).includes("1. Listeye bak"), "plugins: what to do, step by step");
+  if (shots) { await page.waitForTimeout(800); await page.screenshot({ path: path.join(shots, "plugins-none.png") }); }
   await page.click("[data-plugins-catalog]");
   check(await until(async () => (await page.locator('[data-plugin="files"]').count()) === 1, TIMEOUT), "plugins: the catalog came");
   const pluginOffered = await page.locator('[data-plugin="files"]').innerText();
-  check(pluginOffered.includes("Dosya yöneticisi") && pluginOffered.includes("Sekmeler ve önizlemeler") && pluginOffered.includes("Lisans MIT") && pluginOffered.includes("Kabuk'un görünümünü izler") && (await page.locator('[data-plugin-install="files"]').count()) === 1, `plugins: the file manager offered (${pluginOffered.replace(/\n/g, " ")})`);
+  check(pluginOffered.includes("Dosya yöneticisi") && pluginOffered.includes("Sekmeler ve önizlemeler") && pluginOffered.includes("Lisans MIT") && pluginOffered.includes("Rengi ve görünümü Kabuk'a uyar") && (await page.locator('[data-plugin-install="files"]').count()) === 1, `plugins: the file manager offered (${pluginOffered.replace(/\n/g, " ")})`);
+  check(pluginOffered.includes("Kur · 54 MB") && !pluginOffered.includes("Nasıl açılır"), "plugins: its size said, how it is used not yet");
   if (shots) await page.screenshot({ path: path.join(shots, "plugins.png") });
   fs.mkdirSync(path.join(dir, "plugins", "files", "1.2.1"), { recursive: true });
   fs.writeFileSync(path.join(dir, "plugins", "files", "installed.json"), JSON.stringify({ version: "1.2.1", exe: "rustyfiles.exe", theme: true, name: { tr: "Dosya yöneticisi" }, default_folders: true }));
   await toRust({ op: "plugins" });
   const installedText = await page.locator('[data-plugin="files"]').innerText();
   check(installedText.includes("Kurulu sürüm 1.2.1") && (await page.locator('[data-plugin-open="files"]').count()) === 1 && (await page.locator('[data-plugin-install="files"]').count()) === 0, `plugins: installed, can be opened (${installedText.replace(/\n/g, " ")})`);
-  check((await page.locator('[data-plugin-default="files"][data-on="true"]').innerText()) === "Varsayılan yap", "plugins: the file manager can be made the default");
+  const byDefault = page.locator('[data-plugin-default="files"]');
+  check((await byDefault.getAttribute("role")) === "switch" && (await byDefault.getAttribute("aria-checked")) === "false" && (await byDefault.getAttribute("data-on")) === "true", "plugins: the file manager can be made the default");
+  check(installedText.includes("Nasıl açılır?") && installedText.includes("“Dosya yöneticisi” yaz") && (await page.locator('[data-plugin="files"] .plg-use kbd').count()) >= 3, "plugins: how it is opened, with the keys");
+  const cut = await page.$$eval(".plg", (l) => l.filter((e) => e.scrollHeight > e.clientHeight + 1).length);
+  check(cut === 0 && (await byDefault.isVisible()), "plugins: the card is as tall as what is in it");
+  if (shots) await page.screenshot({ path: path.join(shots, "plugins-installed.png") });
+  await page.evaluate(() => window.__fromRust(JSON.stringify({ op: "plugins", fetched: true, busy: "files", error: null, items: [{ id: "files", name: "Dosya yöneticisi", description: "", license: "MIT", source: "", listed: "1.2.1", installed: null, standing: "not-installed", theme: true, for_this_pc: true, size: 57093013, can_default: false, is_default: false }] })));
+  await page.evaluate(() => window.__fromRust(JSON.stringify({ op: "plugin-progress", id: "files", got: 28546506, total: 57093013 }))); await settled();
+  check((await page.getAttribute('[data-plugin="files"] [role=progressbar]', "aria-valuenow")) === "50" && (await page.locator("[data-plugin-install]").count()) === 0, "plugins: a download shown as it comes");
+  if (shots) await page.screenshot({ path: path.join(shots, "plugins-progress.png") });
+  await toRust({ op: "plugins" });
   await page.click('[data-plugin-default="files"]'); await settled();
   check(ops[ops.length - 1] === "plugin-default" && (await page.locator(".set-main .note[role=alert]").innerText()).startsWith("Olmadı"), "plugins: a default that could not be set says so");
+  await page.click('[data-plugin-remove-ask="files"]'); await settled();
+  check(fs.existsSync(path.join(dir, "plugins", "files")) && (await page.locator("[data-plugin='files'] [role=alertdialog]").innerText()).includes("Dosya yöneticisi kaldırılsın mı?"), "plugins: asked before it is removed");
+  await page.click("[data-plugin-keep]"); await settled();
+  check((await page.locator("[data-plugin='files'] [role=alertdialog]").count()) === 0 && fs.existsSync(path.join(dir, "plugins", "files")), "plugins: kept");
+  await page.click('[data-plugin-remove-ask="files"]'); await settled();
   await page.click('[data-plugin-remove="files"]'); await settled();
   check(!fs.existsSync(path.join(dir, "plugins", "files")) && (await page.locator('[data-plugin-install="files"]').count()) === 1, "plugins: removed, offered again");
 

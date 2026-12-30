@@ -8,6 +8,13 @@ No open decisions.
 
 ## Decided and proposed
 
+### D119 · The Plugins page shows instead of tells — Decided (2026-12-30)
+Asked for by the user: the page was a line of small print with several equal buttons, and nothing on it said how an installed plugin is used.
+- **A card for each plugin:** its picture (the file manager as a small window drawn with the look's own icons, others with a plain mark), whether it is installed or has a newer version, one main button for the next step (install with its size, update, or open), then the version, the licence and the source in small print.
+- **How it is used, once installed:** the launcher's own shortcut and what to type there, and for the file manager Win+E, faint until folders open in it. "Make default" is a switch that says what it changes.
+- **Nothing there yet:** three pictures say what to do, with the button that shows the list. The list still comes only on that click (D111).
+- **A download is a bar with its part done.** Removing asks first, and says that folders go back to File Explorer when they opened in it; it removed at once before.
+
 ### D118 · Kabuk looks for its updates once a day and asks — Decided (2026-12-30)
 Asked for by the user: nobody opens Settings › About to press "Check for updates". A minute after its start, and then once a day, Kabuk asks GitHub for its latest release (D39's request, nothing about the user in it) and, when it is newer, asks in a card where notices show: open the download page, later (asked again after three days), or skip this version. `updates.check` turns it off; on by default.
 - **This changes the promise that Kabuk goes online only when asked to:** PRIVACY.md and README say so now. It is the only request Kabuk makes by itself.

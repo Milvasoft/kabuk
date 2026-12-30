@@ -65,6 +65,7 @@ fn list(state_dir: &std::path::Path, shelf: &Shelf, lang: &str) -> Value {
             "standing": standing,
             "theme": p.theme,
             "for_this_pc": p.files.contains_key(plugins::ARCH),
+            "size": p.files.get(plugins::ARCH).map_or(0, |f| f.size),
             "can_default": p.default_folders && mine.is_some(),
             "is_default": mine.is_some() && p.default_folders && kabuk_win::plugins::is_default(state_dir, &p.id),
         }));
@@ -75,7 +76,7 @@ fn list(state_dir: &std::path::Path, shelf: &Shelf, lang: &str) -> Value {
             items.push(json!({
                 "id": id, "name": id, "description": "", "license": "", "source": "",
                 "listed": null, "installed": i.version, "standing": "installed", "theme": i.theme,
-                "for_this_pc": true, "can_default": i.default_folders,
+                "for_this_pc": true, "size": 0, "can_default": i.default_folders,
                 "is_default": i.default_folders && kabuk_win::plugins::is_default(state_dir, id),
             }));
         }

@@ -76,3 +76,58 @@ body { background: var(--desk, #000); }
 
 /* A folder's path has no blanks to break at. */
 .set-row > span:first-child .h { overflow-wrap: anywhere; }
+
+/* Settings › Plugins (DECISIONS D119): a card for each, with its picture, where it stands,
+   what to do next and how it is used. Clipped, not hidden: a hidden overflow would let the
+   page squeeze a card shorter than what is in it. */
+.plg { display: grid; grid-template-columns: 220px 1fr; border: 1px solid var(--line-s); border-radius: 14px; overflow: clip; background: color-mix(in srgb, var(--surf) 70%, transparent); }
+.plg-art { min-height: 190px; display: grid; place-items: center; padding: 18px; box-sizing: border-box; color: var(--accent-s); background: radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--accent-s) 24%, transparent), transparent 75%), color-mix(in srgb, var(--accent-s) 7%, var(--surf)); border-right: 1px solid var(--line-s); }
+.plg-art { --ink: color-mix(in srgb, var(--fg-s) 22%, transparent); }
+.plg-art > svg.i { width: 56px; height: 56px; }
+.plg-art .pw { width: 100%; display: grid; grid-template: auto 1fr / 26% 1fr; background: var(--surf); border: 1px solid var(--line-s); border-radius: 8px; overflow: hidden; box-shadow: 0 8px 20px rgb(0 0 0 / .25); }
+.plg-art .pt { grid-column: 1 / -1; display: flex; gap: 4px; align-items: center; padding: 6px; border-bottom: 1px solid var(--line-s); }
+.plg-art .pt i { width: 34px; height: 7px; border-radius: 3px; background: var(--ink); }
+.plg-art .pt i.on, .plg-art .ps i.on { background: var(--accent-s); }
+.plg-art .pt em { margin-left: auto; width: 7px; height: 7px; border-radius: 50%; background: var(--dim); opacity: .6; }
+.plg-art .ps { display: grid; align-content: start; gap: 7px; padding: 9px 7px; border-right: 1px solid var(--line-s); }
+.plg-art .ps i { height: 5px; border-radius: 3px; background: var(--ink); }
+.plg-art .pf { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px 6px; padding: 10px 8px; }
+.plg-art .pf span { display: grid; justify-items: center; gap: 4px; }
+.plg-art .pf svg { width: 24px; height: 24px; }
+.plg-art .pf i { width: 70%; height: 4px; border-radius: 2px; background: var(--ink); }
+.plg-b { padding: 20px 22px; display: grid; gap: 12px; align-content: center; }
+.plg-b p { margin: 0; color: var(--dim); font-size: 14px; }
+.plg-h { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.plg h4, .plg-none h4 { margin: 0; font-size: 18px; font-weight: 600; }
+.plg-st { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--accent-s); color: var(--fg-s); }
+.plg-st svg.i { width: 12px; height: 12px; color: var(--accent-s); }
+.plg-st.new { background: var(--accent-fill); color: var(--on-accent); border-color: transparent; }
+.plg-facts { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; }
+.plg-facts span { display: inline-flex; align-items: center; gap: 6px; }
+.plg-facts svg.i { width: 14px; height: 14px; color: var(--accent-s); }
+.plg-facts .warn, .plg-facts .warn svg.i { color: var(--err-fg); }
+.plg-do { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.plg .note p { margin: 6px 0 0; }
+.plg .note .plg-do { margin-top: 10px; }
+.plg-small { font-size: 12.5px; color: var(--dim); }
+.plg-small .linkish { margin-left: 8px; font-size: 12.5px; }
+.plg-bar { display: grid; gap: 7px; font-size: 13px; color: var(--dim); }
+.plg-bar .track { height: 8px; border-radius: 4px; background: var(--surf-sel); overflow: hidden; }
+.plg-bar .track i { display: block; height: 100%; border-radius: inherit; background: var(--accent-fill); }
+.plg-more { grid-column: 1 / -1; border-top: 1px solid var(--line-s); padding: 16px 22px 4px; display: grid; gap: 6px; }
+.plg-use { display: grid; gap: 10px; }
+.plg-use b { font-weight: 500; }
+.plg-use ul { list-style: none; margin: 0; padding: 0 0 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+.plg-use li { display: grid; gap: 9px; align-content: start; padding: 12px 14px; border-radius: 10px; background: color-mix(in srgb, var(--fg-s) 6%, transparent); font-size: 13px; }
+.plg-use li.off .keys-in { opacity: .55; }
+.plg-use kbd { font-family: var(--num); font-size: 12.5px; border: 1px solid var(--line-s); border-bottom-width: 2px; border-radius: 6px; padding: 3px 8px; background: var(--surf); color: var(--fg-s); }
+.plg-more .set-row { border-top: 1px solid var(--line-s); }
+.plg-none { display: grid; justify-items: center; gap: 20px; text-align: center; padding: 34px 24px; border: 1px solid var(--line-s); border-radius: 14px; background: color-mix(in srgb, var(--surf) 70%, transparent); }
+.plg-none ol { list-style: none; margin: 0; padding: 0; width: 100%; max-width: 560px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.plg-none li { display: grid; justify-items: center; gap: 10px; font-size: 13.5px; }
+.plg-none li b { font-weight: 500; }
+.plg-none li span { width: 52px; height: 52px; display: grid; place-items: center; border-radius: 14px; color: var(--accent-s); background: var(--surf-sel); }
+.plg-none li svg.i { width: 24px; height: 24px; }
+.plg-none p { margin: 0; max-width: 520px; font-size: 12.5px; color: var(--dim); }
+.screen:is([data-dir="b"], [data-dir="e"], [data-dir="i"], [data-dir="k"]) :is(.plg, .plg-none, .plg-none li span, .plg-use li, .plg-use kbd, .plg-st, .plg-art .pw, .plg-bar .track) { border-radius: 0; }
+@media (max-width: 860px) { .plg { grid-template-columns: 1fr; } .plg-art .pw { max-width: 260px; } }

@@ -184,7 +184,7 @@ Opens once, on Kabuk's first start, in the settings window: six short steps (hel
 
 ### 2.9b Plugins (DECISIONS D111)
 
-Programs of their own that extend Kabuk, never code loaded into it. Settings › Plugins lists the installed ones and, when the user asks, Kabuk's catalog: install, update, open, remove, the licence and the source. A download is checked against the SHA-256 in the catalog. Installed plugins are in the launcher. Kabuk gives every plugin its look (`KABUK_THEME`, a JSON file with the look, the mode, the accent and every colour), written again when it changes. The first plugin is the file manager (a fork of rustyfiles), which wears Kabuk's look and offers each look as a theme.
+Programs of their own that extend Kabuk, never code loaded into it. Settings › Plugins lists the installed ones and, when the user asks, Kabuk's catalog: install, update, open, remove, the licence and the source, each plugin on a card with its picture and how it is opened (DECISIONS D119). A download is checked against the SHA-256 in the catalog. Installed plugins are in the launcher. Kabuk gives every plugin its look (`KABUK_THEME`, a JSON file with the look, the mode, the accent and every colour), written again when it changes. The first plugin is the file manager (a fork of rustyfiles), which wears Kabuk's look and offers each look as a theme.
 
 ### 2.10 System theme
 
