@@ -5,10 +5,10 @@
 use kabuk_core::config::Edge;
 use kabuk_ui::geom::{Point, Size};
 use kabuk_ui::motion::{self, Entrance};
-use kabuk_ui::node::Node;
+use kabuk_ui::node::{Layout, Node};
 use kabuk_ui::render::WindowSurface;
 use kabuk_win::audio::Volume;
-use kabuk_win::msgloop::{msg, PxRect, Window};
+use kabuk_win::msgloop::{msg, Msg, PxRect, Window};
 
 use super::motion_host::Shown;
 use super::{timer, Shared};
@@ -77,6 +77,16 @@ impl NotifyState {
         s.queue.quiet(quiet);
         s
     }
+
+    /// Whether game mode or do not disturb holds notices back now.
+    pub(super) fn holding(&self) -> bool {
+        self.queue.holding()
+    }
+}
+
+/// A notice and the OSD are only looked at: a click on them does not take the keyboard.
+fn untouched(m: Msg) -> Option<isize> {
+    (m.id == msg::MOUSEACTIVATE).then_some(msg::MA_NOACTIVATE)
 }
 
 /// How long after a change made on a bar what it shows still counts as that bar's.
@@ -224,7 +234,7 @@ impl Shared {
     }
 
     /// The monitor in use's bar, its monitor in DIPs, and the bar's room (DECISIONS D95).
-    fn notice_monitor(&self) -> Option<(usize, Size, Option<BarSpace>)> {
+    pub(super) fn notice_monitor(&self) -> Option<(usize, Size, Option<BarSpace>)> {
         let from_bar = self
             .notices
             .from_bar
@@ -246,12 +256,18 @@ impl Shared {
         Some((i, size, Some(space)))
     }
 
-    /// A window drawing `node` at `at` (DIPs from the primary monitor's corner), entering.
-    fn popup(&self, class: &str, node: &Node, entrance: Entrance, place: impl Fn(Size) -> Point) -> Option<Shown> {
-        let (i, _, _) = self.notice_monitor()?;
-        let b = &self.bars[i];
-        let l = kabuk_ui::node::layout(node, Point::default(), &self.gpu.text);
-        let at = place(l.size);
+    /// A window drawing `l` on bar `on.0`'s monitor at `on.1` (DIPs from its corner),
+    /// entering; its messages go to `handler`.
+    pub(super) fn popup(
+        &self,
+        class: &str,
+        l: &Layout,
+        entrance: Entrance,
+        on: (usize, Point),
+        handler: impl Fn(Msg) -> Option<isize> + 'static,
+    ) -> Option<Shown> {
+        let (i, at) = on;
+        let b = self.bars.get(i)?;
         let r = b.monitor.rect;
         // The window takes the slide's room too, transparent.
         let (above, below) = entrance.room();
@@ -261,17 +277,15 @@ impl Shared {
             w: (l.size.w * b.scale.0).ceil() as i32,
             h: ((l.size.h + above + below) * b.scale.0).ceil() as i32,
         };
-        let window = Window::shell_surface(class, "", rect, |m| {
-            (m.id == msg::MOUSEACTIVATE).then_some(msg::MA_NOACTIVATE)
-        })
-        .map_err(|e| tracing::warn!(error = %e, "notice window failed"))
-        .ok()?;
+        let window = Window::shell_surface(class, "", rect, handler)
+            .map_err(|e| tracing::warn!(error = %e, "notice window failed"))
+            .ok()?;
         window.set_rect(rect);
         let mut surface = WindowSurface::new(&self.gpu, window.hwnd().0 as isize, rect.w as u32, rect.h as u32)
             .map_err(|e| tracing::warn!(error = %e, "notice surface failed"))
             .ok();
         if let Some(s) = surface.as_mut() {
-            if let Err(e) = s.render(&self.gpu, &l, &self.look.palette, b.scale, (0.0, above), None) {
+            if let Err(e) = s.render(&self.gpu, l, &self.look.palette, b.scale, (0.0, above), None) {
                 tracing::warn!(error = %e, "notice render failed");
             }
         }
@@ -290,15 +304,15 @@ impl Shared {
             return;
         }
         let node = notify::view::toast(&title, &sub, n.icon(), &style, self.look.style.text_scale, &self.i18n);
-        let Some((_, monitor, bar)) = self.notice_monitor() else {
+        let Some((on, monitor, bar)) = self.notice_monitor() else {
             return;
         };
         let pad = self.look.tokens.px("pad").unwrap_or(style.toast_margin);
         let old = self.notices.toast.take();
         self.retire(old);
-        self.notices.toast = self.popup(TOAST_CLASS, &node, motion::NOTICE, |size| {
-            notify::place::toast(&style, monitor, bar, pad, size)
-        });
+        let l = kabuk_ui::node::layout(&node, Point::default(), &self.gpu.text);
+        let at = notify::place::toast(&style, monitor, bar, pad, l.size);
+        self.notices.toast = self.popup(TOAST_CLASS, &l, motion::NOTICE, (on, at), untouched);
         if let Some(t) = &self.notices.toast {
             let words = crate::bar::access::notice_words(&self.i18n, &title, &sub);
             super::access_host::tell_notice(t, &self.i18n.tr("acc-notice"), &words);
@@ -360,9 +374,9 @@ impl Shared {
         if !self.redraw_osd(i, &node) {
             let old = self.notices.osd.take();
             self.retire(old);
-            self.notices.osd = self.popup(OSD_CLASS, &node, motion::OSD, |size| {
-                notify::place::osd(&style, monitor, bar, size)
-            });
+            let l = kabuk_ui::node::layout(&node, Point::default(), &self.gpu.text);
+            let at = notify::place::osd(&style, monitor, bar, l.size);
+            self.notices.osd = self.popup(OSD_CLASS, &l, motion::OSD, (i, at), untouched);
             self.notices.osd_bar = Some(i);
         }
         tracing::debug!(?level, percent = p, "level shown");

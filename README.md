@@ -28,7 +28,7 @@ Kabuk doesn't load code into other processes. It only uses its own keyboard and 
 
 Games are left alone. When a full-screen program covers a monitor, that monitor's bar goes away and tiling pauses. Kabuk also turns its keyboard and mouse hooks off, lowers its own priority, lets go of its GPU device and holds its notices until you're done. Nothing of Kabuk's touches the game's process.
 
-When nothing changes, Kabuk doesn't draw. The clock wakes once a minute. Kabuk collects nothing and only goes online when you ask it to (see [PRIVACY.md](PRIVACY.md)).
+When nothing changes, Kabuk doesn't draw. The clock wakes once a minute. Kabuk collects nothing. By itself it goes online for one thing, a daily look for its own updates that you can turn off; the rest only when you ask it to (see [PRIVACY.md](PRIVACY.md)).
 
 ## What you see
 

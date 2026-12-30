@@ -25,6 +25,9 @@ colors = false            # Windows' mode and accent colour follow Kabuk's (reco
 [notices]                 # Kabuk's own notices
 quiet = false             # do not disturb: held back and summed up when turned off
 
+[updates]
+check = true              # looks for a newer Kabuk once a day and asks about it (not from the Store)
+
 [dropdown]                # the terminal Win+Enter drops down from the top of the monitor
 command = ""              # empty: Windows Terminal (else PowerShell); or a program with its arguments
 height = 40               # percent of the monitor's height, 20-90

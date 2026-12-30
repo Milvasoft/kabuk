@@ -8,6 +8,14 @@ No open decisions.
 
 ## Decided and proposed
 
+### D118 · Kabuk looks for its updates once a day and asks — Decided (2026-12-30)
+Asked for by the user: nobody opens Settings › About to press "Check for updates". A minute after its start, and then once a day, Kabuk asks GitHub for its latest release (D39's request, nothing about the user in it) and, when it is newer, asks in a card where notices show: open the download page, later (asked again after three days), or skip this version. `updates.check` turns it off; on by default.
+- **This changes the promise that Kabuk goes online only when asked to:** PRIVACY.md and README say so now. It is the only request Kabuk makes by itself.
+- **The Microsoft Store's Kabuk does not look:** the Store updates it (D84).
+- **Still nothing is downloaded or run by Kabuk (D39):** the first answer opens the release's page, and only one in Kabuk's repository.
+- **It does not disturb:** the card takes no keyboard and waits while game mode or do not disturb holds notices back. GitHub out of reach is tried again an hour later without a word. What was checked, put off and skipped is in the state folder's `update.json`.
+- **Cost:** one timer, at least every four hours (timers stand still while the computer sleeps), and a thread that ends with the request.
+
 ### D117 · A screenshot opens and is copied as the user likes — Decided (2026-12-30)
 Asked for by the user. Two switches in Settings › Screen capture: `capture.open_editor` (off as before: the notice in the corner; on: every new screenshot opens in the editor) and `capture.copy_pictures` (on as before: every screenshot goes to the clipboard at once). The buttons on the capture bar do what they say whatever is switched off: Copy copies, Edit opens the editor. With copying off a marked-up screenshot is not copied either, so `copy_changes` counts, and is shown, only with it on. The notice and Settings no longer say that a screenshot is always copied.
 

@@ -135,6 +135,8 @@ mod power_menu_host;
 mod saver_host;
 #[path = "tabs_host.rs"]
 mod tabs_host;
+#[path = "update_host.rs"]
+mod update_host;
 #[path = "volume_panel_host.rs"]
 mod volume_panel_host;
 #[path = "wallpaper_host.rs"]
@@ -258,6 +260,8 @@ mod timer {
     /// The mouse rested on the drawer's icon: it opens; or left the drawer: it closes.
     pub const DRAWER_OPEN: usize = 46;
     pub const DRAWER_HIDE: usize = 47;
+    /// Time to look for a newer Kabuk, or to ask about one (D118).
+    pub const UPDATE: usize = 48;
 }
 
 /// An auto-hiding bar (SPEC §2.1): how much of it stays on screen for the mouse to reach
@@ -907,6 +911,8 @@ struct Shared {
     power_menu: Option<power_menu_host::PowerMenu>,
     /// The shortcut card's shortcuts, and the card while it shows (DECISIONS D61).
     keys_card: keys_card_host::KeysCardState,
+    /// The look for a newer Kabuk and its question (DECISIONS D118).
+    updates: update_host::UpdateState,
     capture: capture_host::CaptureState,
     /// The keyboard on the bar (Win+B; PLAN M19 U10).
     bar_keys: bar_keys_host::BarKeysState,
@@ -1250,6 +1256,7 @@ impl BarManager {
                 saver: saver_host::SaverState::default(),
                 power_menu: None,
                 keys_card: Default::default(),
+                updates: Default::default(),
                 capture: Default::default(),
                 bar_keys: Default::default(),
                 quick_hotkeys: Vec::new(),
@@ -1371,6 +1378,7 @@ impl BarManager {
             timed("bind_bar_keys", || s.bind_bar_keys());
             timed("bind_quick_keys", || s.bind_quick_keys());
             timed("schedule_greeting", || s.schedule_greeting());
+            timed("schedule_update_check", || s.schedule_update_check());
             timed("load_pins", || s.load_pins());
             timed("apply_cursors", || s.apply_cursors());
             timed("apply_system_colors", || s.apply_system_colors());
@@ -1917,6 +1925,7 @@ impl Shared {
                     timer::APP_GRID_HOLD => self.app_grid_held(),
                     timer::APP_GRID_EDGE => self.app_grid_edge_due(),
                     timer::GREETING => self.greeting_due(),
+                    timer::UPDATE => self.update_due(),
                     timer::APP_GRID_WIGGLE => self.app_grid_wiggle_frame(),
                     timer::TRAY_AGAIN => {
                         self.kill(timer::TRAY_AGAIN);
@@ -2069,6 +2078,10 @@ impl Shared {
                 }
                 self.drop_dead_tray_icons();
                 self.render_all(false);
+                Some(0)
+            }
+            update_host::MSG_RELEASE => {
+                self.release_known();
                 Some(0)
             }
             notify_host::MSG_FAILED => {
@@ -2763,6 +2776,9 @@ impl Shared {
                 tracing::info!("configuration reloaded");
                 self.config_read(&[], &warnings, true);
                 self.notices_quiet();
+                if self.config().updates != before.updates {
+                    self.schedule_update_check();
+                }
             }
             Reload::Rejected { errors } => {
                 for e in &errors {

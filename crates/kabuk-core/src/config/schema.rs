@@ -33,6 +33,7 @@ pub struct Config {
     pub dropdown: Dropdown,
     pub gestures: Gestures,
     pub notices: Notices,
+    pub updates: Updates,
     pub expansion: Expansion,
     /// Layout profiles (DECISIONS D65), `[[profile]]`.
     #[serde(rename = "profile", skip_serializing_if = "Vec::is_empty")]
@@ -236,6 +237,21 @@ pub struct Notices {
     pub quiet: bool,
 }
 
+/// `[updates]` (DECISIONS D118): Kabuk's own updates.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Updates {
+    /// Kabuk asks GitHub once a day for a newer version and asks the user about one. Not in
+    /// the Microsoft Store's Kabuk, which the Store updates.
+    pub check: bool,
+}
+
+impl Default for Updates {
+    fn default() -> Self {
+        Updates { check: true }
+    }
+}
+
 /// `[expansion]` (DECISIONS D115, `kabuk_core::expansion`): an abbreviation typed in any
 /// program is replaced with longer text. Off by default, as it watches what is typed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -301,6 +317,7 @@ impl Default for Config {
             dropdown: Dropdown::default(),
             gestures: Gestures::default(),
             notices: Notices::default(),
+            updates: Updates::default(),
             expansion: Expansion::default(),
             profiles: Vec::new(),
             desktops: Vec::new(),

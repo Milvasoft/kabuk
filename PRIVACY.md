@@ -1,6 +1,6 @@
 # Kabuk privacy policy
 
-Last updated: 27 December 2026
+Last updated: 30 December 2026
 
 Kabuk is a desktop shell for Windows made by Milvasoft. This page says what Kabuk does with your data. In short: **Kabuk collects nothing, has no accounts and sends nothing about you anywhere.** Everything it knows stays on your computer.
 
@@ -19,9 +19,9 @@ It writes its settings (`%APPDATA%\kabuk\kabuk.toml`), its state and its logs (`
 
 ## When Kabuk uses the internet
 
-Kabuk goes on the internet only when you ask it to:
+Kabuk goes on the internet by itself for one thing, looking for its own updates, which you can turn off. Everything else happens only when you ask for it:
 
-- **Check for updates** (the copy from GitHub; not the copy from the Microsoft Store, which the Store updates): when you press the button in Settings › About, Kabuk asks GitHub (`api.github.com`) for its latest release. Nothing about you is sent; GitHub sees the request as it sees any visit (see GitHub's privacy statement).
+- **Check for updates** (the copy from GitHub; not the copy from the Microsoft Store, which the Store updates): once a day, and when you press the button in Settings › About, Kabuk asks GitHub (`api.github.com`) for its latest release. "Look for updates automatically" in Settings › About turns the daily one off. Kabuk downloads nothing: when there is a newer version it asks you, and opens its download page if you say so. Nothing about you is sent; GitHub sees the request as it sees any visit (see GitHub's privacy statement).
 - **Plugins:** when you click "Show plugins" in Settings › Plugins, Kabuk reads its plugin list from its GitHub repository (`raw.githubusercontent.com`); when you install or update a plugin, it downloads that plugin's file from GitHub. Nothing about you is sent. A plugin is a program of its own, with its own privacy terms (the file manager's are rustyfiles').
 - **Create** (making a wallpaper with an AI model): only if you connect a provider yourself. With Claude (Anthropic) or OpenAI, the text you write is sent to that provider with your own API key, under that provider's privacy policy. Your key is kept in Windows' Credential Manager on your computer and is removed when you disconnect. With Ollama, everything stays on your computer.
 - **A screenshot you send:** only when you click it. "Search with Bing" and "Ask Copilot" hand the picture to Microsoft, under Microsoft's privacy statement; "Share" gives it to the app you pick.

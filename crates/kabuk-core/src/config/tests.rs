@@ -822,6 +822,14 @@ fn the_system_theme_is_off_unless_asked_for() {
     assert_eq!(errors("schema = 1\n[system_theme]\ncolors = 1\n").len(), 1);
 }
 
+/// DECISIONS D118: a newer Kabuk is looked for unless the user turns it off.
+#[test]
+fn updates_are_looked_for_unless_turned_off() {
+    assert!(Config::default().updates.check);
+    let c = parse("schema = 1\n[updates]\ncheck = false\n").unwrap().config;
+    assert!(!c.updates.check);
+}
+
 /// PLAN M19 U20: Kabuk's notices are shown unless held back.
 #[test]
 fn kabuks_notices_are_shown_unless_held_back() {

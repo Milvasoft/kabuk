@@ -816,6 +816,10 @@ async function main() {
   // Check for updates: Kabuk's latest GitHub release is asked for and what it said shown
   // (up to date, a newer version, or GitHub unreachable when offline).
   await go("about");
+  await page.click(`[data-tgl="updates.check"]`); await settled();
+  check(/\[updates\]\s*check = false/.test(toml()), "update: looking by itself turned off");
+  await page.click(`[data-reset="updates.check"]`); await settled();
+  check((await page.locator(`[data-tgl="updates.check"]`).getAttribute("aria-checked")) === "true", "update: and on again, as by default");
   await page.click("[data-update-check]");
   const said = async () => page.locator("[data-update-said]").getAttribute("data-update-said").catch(() => null);
   check(await until(async () => ["latest", "newer", "failed"].includes(await said()), 15000), "update: checked and answered");

@@ -236,7 +236,8 @@ pub struct Queue {
 }
 
 impl Queue {
-    fn holding(&self) -> bool {
+    /// Whether notices are held back now.
+    pub fn holding(&self) -> bool {
         self.muted || self.quiet
     }
 

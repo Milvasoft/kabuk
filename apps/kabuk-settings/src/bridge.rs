@@ -938,17 +938,10 @@ fn screens(monitors: &[kabuk_win::shell::Monitor]) -> Vec<Value> {
         .collect()
 }
 
-/// How long the update check waits for GitHub.
-const UPDATE_TIMEOUT: Duration = Duration::from_secs(10);
-
 /// Kabuk's latest release against this version, as the page's `update` message.
 fn latest_release() -> Value {
-    use kabuk_core::update::{self, Found};
-    let headers = [(update::ACCEPT.0.to_string(), update::ACCEPT.1.to_string())];
-    let found = kabuk_win::http::send(update::LATEST_RELEASE_API, &headers, None, UPDATE_TIMEOUT)
-        .map_err(|e| e.to_string())
-        .and_then(|r| update::read(env!("CARGO_PKG_VERSION"), r.status, &r.body).map_err(|e| e.to_string()));
-    match found {
+    use kabuk_core::update::Found;
+    match kabuk_win::update::latest(env!("CARGO_PKG_VERSION")) {
         Ok(Found::Latest) => {
             tracing::info!("Kabuk is up to date");
             json!({ "op": "update", "state": "latest" })
@@ -1632,7 +1625,7 @@ mod tests {
         });
         assert_eq!(reply(&b, json!({"op": "update-check"}))["state"], "checking");
         // GitHub answers or the network fails: either way one final answer comes.
-        let later: Value = serde_json::from_str(&rx.recv_timeout(UPDATE_TIMEOUT * 2).unwrap()).unwrap();
+        let later: Value = serde_json::from_str(&rx.recv_timeout(kabuk_win::update::TIMEOUT * 2).unwrap()).unwrap();
         assert_eq!(later["op"], "update");
         assert!(
             ["latest", "newer", "failed"].contains(&later["state"].as_str().unwrap()),

@@ -26,5 +26,6 @@ pub mod style;
 pub mod theme;
 pub mod tooltip;
 pub mod tray_panel;
+pub mod update_card;
 pub mod view;
 pub mod volume_panel;

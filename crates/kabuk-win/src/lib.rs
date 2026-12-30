@@ -64,6 +64,7 @@ pub mod touchpad;
 pub mod tray;
 pub mod typing;
 pub mod uia;
+pub mod update;
 pub mod wallpaper;
 pub mod watch;
 #[cfg(feature = "webview")]
