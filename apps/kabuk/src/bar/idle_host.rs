@@ -55,7 +55,7 @@ impl Shared {
     }
 
     /// Something keeps the screen in use without input.
-    fn screen_in_use(&self) -> bool {
+    pub(super) fn screen_in_use(&self) -> bool {
         self.live.media.playing || !self.game_devices.is_empty() || kabuk_win::idle::display_required()
     }
 

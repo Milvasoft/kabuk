@@ -22,8 +22,46 @@ const OK: u16 = 200;
 pub enum Found {
     /// The running version is the newest (or no release is out yet).
     Latest,
-    /// A newer version, with the page to get it from.
-    Newer { version: String, page: String },
+    /// A newer version, with the page to get it from and its setup, where the release has
+    /// one that can be checked.
+    Newer {
+        version: String,
+        page: String,
+        setup: Option<Setup>,
+    },
+}
+
+/// A release's setup program (DECISIONS D120).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Setup {
+    pub url: String,
+    /// What GitHub worked out when the file was put there.
+    pub sha256: String,
+    pub size: u64,
+}
+
+/// The setup's name in a release.
+pub const SETUP_FILE: &str = "kabuk-setup.exe";
+/// The largest setup taken (today's is 48 MB).
+const MAX_SETUP: u64 = 300 * 1024 * 1024;
+/// How GitHub writes a file's SHA-256.
+const DIGEST: &str = "sha256:";
+/// The setup's switches: ask nothing, and start Kabuk at the end.
+pub const SETUP_ARGS: [&str; 2] = ["/S", SETUP_START];
+pub const SETUP_START: &str = "--start";
+
+/// The setup among a release's files: Kabuk's repository's own, with its SHA-256.
+fn setup(release: &Value) -> Option<Setup> {
+    let file = release["assets"].as_array()?.iter().find(|a| a["name"] == SETUP_FILE)?;
+    let url = file["browser_download_url"].as_str()?;
+    let sha256 = file["digest"].as_str()?.strip_prefix(DIGEST)?;
+    let size = file["size"].as_u64()?;
+    let ours = url.starts_with(&format!("{REPOSITORY}/releases/download/"));
+    (ours && crate::plugins::valid_sha256(sha256) && (1..=MAX_SETUP).contains(&size)).then(|| Setup {
+        url: url.to_string(),
+        sha256: sha256.to_ascii_lowercase(),
+        size,
+    })
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -57,6 +95,7 @@ pub fn read(current: &str, status: u16, body: &str) -> Result<Found, UpdateError
     Ok(Found::Newer {
         version: tag.trim().trim_start_matches(['v', 'V']).to_string(),
         page,
+        setup: setup(&v),
     })
 }
 
@@ -84,6 +123,17 @@ pub struct Memory {
     pub put_off: u64,
     /// The version the user does not want to be asked about.
     pub skipped: String,
+    /// The version whose setup was started and has not been seen running yet.
+    pub installing: String,
+    /// The version that could not be installed: the user is asked about it instead.
+    pub failed: String,
+}
+
+/// How an installation Kabuk started itself went.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Installed {
+    Done,
+    Failed(String),
 }
 
 /// Whether `span` has passed from `since` to `now`; a `since` in the future (the clock was
@@ -119,6 +169,26 @@ impl Memory {
         left.clamp(AFTER_START, LONGEST_WAIT)
     }
 
+    /// Whether Kabuk may install `version` by itself: not one the user skipped, nor one that
+    /// failed before (tried over and over, Kabuk would stop and start all day).
+    pub fn installs(&self, version: &str) -> bool {
+        self.skipped != version && self.failed != version
+    }
+
+    /// At the start of the running `current` version: how the installation begun before it
+    /// went, once; `None` when there was none.
+    pub fn arrived(&mut self, current: &str) -> Option<Installed> {
+        let version = std::mem::take(&mut self.installing);
+        if version.is_empty() {
+            return None;
+        }
+        if crate::install::newer(current, &version) {
+            self.failed.clone_from(&version);
+            return Some(Installed::Failed(version));
+        }
+        Some(Installed::Done)
+    }
+
     /// Whether the user is asked about `version` now.
     pub fn asks(&self, version: &str, now: u64) -> bool {
         self.skipped != version && passed(self.put_off, now, ASK_AGAIN)
@@ -130,11 +200,66 @@ mod tests {
     //! Edge cases: a `v` prefix; an older or equal release (versions compared by
     //! [`crate::install::newer`]); no release yet; GitHub refusing; a broken answer; a
     //! page outside Kabuk's repository. The memory: none yet, a broken file, the clock set
-    //! back, a version skipped and the one after it, one put off.
+    //! back, a version skipped and the one after it, one put off. The setup: none, without
+    //! its SHA-256, from elsewhere, too large; installed, failed and never tried again.
     use super::*;
 
     const NOW: u64 = 1_800_000_000;
     const HOUR: u64 = 60 * 60;
+
+    #[test]
+    fn only_kabuks_own_setup_with_its_sha256_is_taken() {
+        let sum = "A1".repeat(32);
+        let at = "https://github.com/Milvasoft/kabuk/releases/download/v0.2.0/kabuk-setup.exe";
+        let release = |url: &str, digest: Value, size: u64| {
+            serde_json::json!({ "tag_name": "v0.2.0", "html_url": "", "assets": [
+                { "name": "kabuk-0.2.0.zip", "browser_download_url": "x", "digest": "x", "size": 1 },
+                { "name": SETUP_FILE, "browser_download_url": url, "digest": digest, "size": size },
+            ] })
+            .to_string()
+        };
+        let taken = |body: String| match read("0.1.0", 200, &body) {
+            Ok(Found::Newer { setup, .. }) => setup,
+            other => panic!("{other:?}"),
+        };
+        let digest = serde_json::json!(format!("sha256:{sum}"));
+        assert_eq!(
+            taken(release(at, digest.clone(), 48_000_000)),
+            Some(Setup {
+                url: at.into(),
+                sha256: sum.to_lowercase(),
+                size: 48_000_000
+            })
+        );
+        assert_eq!(taken(release(at, Value::Null, 48_000_000)), None, "no SHA-256");
+        assert_eq!(taken(release(at, serde_json::json!("sha256:12"), 1)), None);
+        assert_eq!(taken(release(at, serde_json::json!(sum), 1)), None, "another digest");
+        let elsewhere = "https://github.com/someone/kabuk/releases/download/v0.2.0/kabuk-setup.exe";
+        assert_eq!(taken(release(elsewhere, digest.clone(), 1)), None);
+        assert_eq!(taken(release(at, digest.clone(), 0)), None);
+        assert_eq!(taken(release(at, digest, MAX_SETUP + 1)), None);
+    }
+
+    #[test]
+    fn an_installation_is_answered_once_and_a_failed_one_not_tried_again() {
+        let begun = Memory {
+            installing: "1.0.31".into(),
+            ..Memory::default()
+        };
+        let mut m = begun.clone();
+        assert_eq!(m.arrived("1.0.31"), Some(Installed::Done));
+        assert_eq!(m, Memory::default());
+        assert_eq!(m.arrived("1.0.31"), None);
+        let mut m = begun;
+        assert_eq!(m.arrived("1.0.30"), Some(Installed::Failed("1.0.31".into())));
+        assert!(!m.installs("1.0.31") && m.installs("1.0.32"));
+        assert!(m.asks("1.0.31", NOW), "asked about instead");
+        let skipped = Memory {
+            skipped: "1.0.31".into(),
+            ..Memory::default()
+        };
+        assert!(!skipped.installs("1.0.31"));
+    }
 
     #[test]
     fn github_is_asked_once_a_day() {
@@ -178,6 +303,8 @@ mod tests {
             checked: NOW,
             put_off: 7,
             skipped: "1.0.30".into(),
+            installing: "1.0.31".into(),
+            failed: "1.0.29".into(),
         };
         m.write(dir.path()).unwrap();
         assert_eq!(Memory::read(dir.path()), m);
@@ -196,7 +323,8 @@ mod tests {
             read("0.1.0", 200, &release("v0.2.0", page)),
             Ok(Found::Newer {
                 version: "0.2.0".into(),
-                page: page.into()
+                page: page.into(),
+                setup: None,
             })
         );
         // 0.10 is newer than 0.9, not older (numbers, not text).
@@ -228,7 +356,8 @@ mod tests {
             found,
             Ok(Found::Newer {
                 version: "0.2.0".into(),
-                page: "https://github.com/Milvasoft/kabuk/releases/latest".into()
+                page: "https://github.com/Milvasoft/kabuk/releases/latest".into(),
+                setup: None,
             })
         );
     }

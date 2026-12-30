@@ -1,13 +1,15 @@
 //! Kabuk looks for a newer version of itself once a day and asks about it (DECISIONS
 //! D118; when is [`kabuk_core::update::Memory`], the card [`crate::bar::update_card`]).
 //! One timer and, for the request, a thread that ends with it. The Microsoft Store's
-//! Kabuk never looks: the Store updates it (D84). Nothing is downloaded: the answer "get
-//! it" opens the release's page (D39).
+//! Kabuk never looks: the Store updates it (D84). The answer "get it" opens the release's
+//! page (D39); only with `updates.install` on does Kabuk fetch the setup and run it, while
+//! nobody uses the computer (D120). What cannot be installed is asked about.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use kabuk_core::update::{Found, Memory};
+use kabuk_core::update::{Found, Installed, Memory, Setup};
 use kabuk_ui::geom::{Point, Scale};
 use kabuk_ui::motion;
 use kabuk_ui::node::Layout;
@@ -16,14 +18,20 @@ use kabuk_win::msgloop::{self, msg, Msg, Window};
 use super::motion_host::Shown;
 use super::{timer, Shared};
 use crate::bar::update_card::{self, Answer};
-use crate::notify::{style::NotifyStyle, Failure};
+use crate::notify::{style::NotifyStyle, Failure, Notice};
 
 const CARD_CLASS: &str = "Kabuk.UpdateCard";
-/// The answer about the latest release is there, posted from the thread that asked.
+/// A thread's answer (about the latest release, its setup) is there, posted from the thread that asked.
 pub(super) const MSG_RELEASE: u32 = msg::APP + 138;
 /// How long a question held back by game mode or do not disturb waits before it is tried
 /// again.
 const HELD: Duration = Duration::from_secs(10 * 60);
+/// How long nobody has used the computer before Kabuk stops to install.
+const AWAY: Duration = Duration::from_secs(5 * 60);
+/// The shortest wait until that is looked at again.
+const LOOK_AGAIN: Duration = Duration::from_secs(30);
+/// A setup that has not stopped this Kabuk by now did not work.
+const SETUP_TIME: Duration = Duration::from_secs(5 * 60);
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 /// A newer version and its release's page.
@@ -31,14 +39,27 @@ const CURRENT: &str = env!("CARGO_PKG_VERSION");
 struct Newer {
     version: String,
     page: String,
+    setup: Option<Setup>,
+}
+
+/// What a thread did.
+enum News {
+    Release(Result<Found, String>),
+    /// The setup is there, or could not be had or started.
+    Fetched(Newer, Result<PathBuf, String>),
+    NotStarted(Newer, String),
 }
 
 #[derive(Default)]
 pub(super) struct UpdateState {
-    /// What GitHub said, from the thread to the bar thread.
-    answer: Arc<Mutex<Option<Result<Found, String>>>>,
+    /// From the threads to the bar thread.
+    news: Arc<Mutex<Vec<News>>>,
     /// Found, not asked about yet.
     waiting: Option<Newer>,
+    /// Fetched, installed once the computer is not used.
+    ready: Option<(Newer, PathBuf)>,
+    /// Its setup runs and is about to stop this Kabuk.
+    installing: Option<Newer>,
     card: Option<UpdateCard>,
 }
 
@@ -82,12 +103,69 @@ impl Shared {
         }
     }
 
-    /// At the start and when the settings are read again: the next look is planned, or
-    /// everything of it goes when it is turned off.
-    pub(super) fn schedule_update_check(&mut self) {
+    /// Runs `work` on a thread of its own and hands what it says to the bar thread.
+    fn update_thread(&mut self, work: impl FnOnce() -> Option<News> + Send + 'static) {
+        let Some(control) = self.control.as_ref().map(Window::hwnd) else {
+            return;
+        };
+        let news = self.updates.news.clone();
+        let spawned = std::thread::Builder::new().name("update".into()).spawn(move || {
+            let Some(said) = work() else { return };
+            news.lock().unwrap_or_else(PoisonError::into_inner).push(said);
+            let _ = msgloop::post_message(
+                control,
+                Msg {
+                    id: MSG_RELEASE,
+                    wparam: 0,
+                    lparam: 0,
+                },
+            );
+        });
+        if let Err(e) = spawned {
+            tracing::warn!(error = %e, "update thread not started");
+            self.update_timer(kabuk_core::update::RETRY);
+        }
+    }
+
+    /// At the start: says that Kabuk installed this version, or remembers that it could not.
+    pub(super) fn update_arrived(&mut self) {
+        if !self.shortcuts {
+            return;
+        }
+        let mut arrived = None;
+        let begun = self.update_memory();
+        if !begun.installing.is_empty() {
+            self.remember_update(|m| arrived = m.arrived(CURRENT));
+        }
+        match arrived {
+            Some(Installed::Done) => {
+                tracing::info!(version = CURRENT, "Kabuk updated itself");
+                if let Some(dir) = self.state.path().parent() {
+                    kabuk_win::update::clear(dir);
+                }
+                self.notify(Notice::Updated);
+            }
+            Some(Installed::Failed(version)) => tracing::warn!(%version, "update not installed"),
+            None => {}
+        }
+        self.schedule_update_check();
+    }
+
+    /// When the settings are read again, `installs` being whether Kabuk installed by itself
+    /// before: the next look is planned, at once when it may install now, or everything of
+    /// it goes when it is turned off.
+    pub(super) fn updates_set(&mut self, installs: bool) {
+        if self.config().updates.install && !installs {
+            self.remember_update(|m| m.checked = 0);
+        }
+        self.schedule_update_check();
+    }
+
+    fn schedule_update_check(&mut self) {
         self.kill(timer::UPDATE);
         if !self.looks_for_updates() {
             self.updates.waiting = None;
+            self.updates.ready = None;
             self.close_update_card();
             return;
         }
@@ -100,6 +178,12 @@ impl Shared {
         if !self.looks_for_updates() {
             return;
         }
+        if let Some(newer) = self.updates.installing.take() {
+            return self.update_failed(newer, "the setup ended without installing");
+        }
+        if self.updates.ready.is_some() {
+            return self.install_when_away();
+        }
         if self.updates.waiting.is_some() {
             return self.ask_about_update();
         }
@@ -107,56 +191,123 @@ impl Shared {
         if !memory.due(now()) {
             return self.update_timer(memory.next(now()));
         }
-        let Some(control) = self.control.as_ref().map(Window::hwnd) else {
-            return;
-        };
-        let slot = self.updates.answer.clone();
-        let spawned = std::thread::Builder::new().name("update-check".into()).spawn(move || {
-            let answer = kabuk_win::update::latest(CURRENT);
-            *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(answer);
-            let _ = msgloop::post_message(
-                control,
-                Msg {
-                    id: MSG_RELEASE,
-                    wparam: 0,
-                    lparam: 0,
-                },
-            );
-        });
-        if let Err(e) = spawned {
-            tracing::warn!(error = %e, "update check not started");
-            self.update_timer(kabuk_core::update::RETRY);
+        self.update_thread(|| Some(News::Release(kabuk_win::update::latest(CURRENT))));
+    }
+
+    /// The threads' news.
+    pub(super) fn update_news(&mut self) {
+        let news = std::mem::take(&mut *self.updates.news.lock().unwrap_or_else(PoisonError::into_inner));
+        for n in news {
+            match n {
+                News::Release(answer) => self.release_known(answer),
+                News::Fetched(newer, Ok(file)) => {
+                    tracing::info!(version = %newer.version, "newer Kabuk fetched");
+                    // Looked for again after a restart before it is installed.
+                    self.remember_update(|m| m.checked = 0);
+                    self.updates.ready = Some((newer, file));
+                    self.install_when_away();
+                }
+                News::Fetched(newer, Err(e)) => {
+                    tracing::warn!(error = %e, "newer Kabuk not fetched");
+                    self.ask_unless_told(newer);
+                }
+                News::NotStarted(newer, e) => {
+                    self.updates.installing = None;
+                    self.update_failed(newer, &e);
+                }
+            }
         }
     }
 
     /// GitHub answered, or could not be reached (no network at the start: tried again
     /// later, without a word).
-    pub(super) fn release_known(&mut self) {
-        let answer = self
-            .updates
-            .answer
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
+    fn release_known(&mut self, answer: Result<Found, String>) {
         let found = match answer {
-            Some(Ok(f)) => f,
-            Some(Err(e)) => {
+            Ok(f) => f,
+            Err(e) => {
                 tracing::info!(error = %e, "update check failed");
                 return self.update_timer(kabuk_core::update::RETRY);
             }
-            None => return,
         };
         self.remember_update(|m| m.checked = now());
         self.update_timer(self.update_memory().next(now()));
         match found {
-            Found::Newer { version, page } if self.looks_for_updates() => {
+            Found::Newer { version, page, setup } if self.looks_for_updates() => {
                 tracing::info!(%version, "a newer Kabuk is out");
-                if self.update_memory().asks(&version, now()) {
-                    self.updates.waiting = Some(Newer { version, page });
-                    self.ask_about_update();
+                let newer = Newer { version, page, setup };
+                match self.setup_to_install(&newer) {
+                    Some(setup) => self.fetch_update(newer, setup),
+                    None => self.ask_unless_told(newer),
                 }
             }
             _ => tracing::info!("no newer Kabuk to ask about"),
+        }
+    }
+
+    /// The setup Kabuk may run by itself: the user turned that on, this Kabuk is the one a
+    /// setup installed, and the version is neither skipped nor failed before.
+    fn setup_to_install(&self, newer: &Newer) -> Option<Setup> {
+        let may = self.config().updates.install
+            && self.update_memory().installs(&newer.version)
+            && kabuk_win::install::runs_installed();
+        newer.setup.clone().filter(|_| may)
+    }
+
+    fn fetch_update(&mut self, newer: Newer, setup: Setup) {
+        let Some(dir) = self.state.path().parent().map(std::path::Path::to_path_buf) else {
+            return;
+        };
+        self.close_update_card();
+        self.update_thread(move || {
+            let file = kabuk_win::update::fetch(&dir, &setup);
+            Some(News::Fetched(newer, file))
+        });
+    }
+
+    /// Installs what was fetched once nobody has used the computer for [`AWAY`]: no input,
+    /// nothing playing or shown full screen, no game.
+    fn install_when_away(&mut self) {
+        let Some((newer, file)) = self.updates.ready.take() else {
+            return;
+        };
+        // Turned off meanwhile: asked about.
+        let Some(setup) = self.setup_to_install(&newer) else {
+            return self.ask_unless_told(newer);
+        };
+        let idle = kabuk_win::idle::idle_time();
+        let busy = self.notices.holding() || self.screen_in_use();
+        if busy || idle < AWAY {
+            self.updates.ready = Some((newer, file));
+            return self.update_timer(if busy { AWAY } else { (AWAY - idle).max(LOOK_AGAIN) });
+        }
+        tracing::info!(version = %newer.version, "installing a newer Kabuk");
+        // Written before the setup stops this Kabuk; the next one reads how it went.
+        self.remember_update(|m| m.installing.clone_from(&newer.version));
+        self.updates.installing = Some(newer.clone());
+        self.update_timer(SETUP_TIME);
+        self.update_thread(move || {
+            kabuk_win::update::start(&file, &setup)
+                .err()
+                .map(|e| News::NotStarted(newer, e))
+        });
+    }
+
+    /// This Kabuk still runs: the version is not tried again but asked about.
+    fn update_failed(&mut self, newer: Newer, why: &str) {
+        tracing::warn!(version = %newer.version, error = why, "update not installed");
+        self.remember_update(|m| {
+            m.installing.clear();
+            m.failed.clone_from(&newer.version);
+        });
+        self.ask_unless_told(newer);
+    }
+
+    /// Asks about `newer`, unless the user skipped it or put it off.
+    fn ask_unless_told(&mut self, newer: Newer) {
+        self.update_timer(self.update_memory().next(now()));
+        if self.update_memory().asks(&newer.version, now()) {
+            self.updates.waiting = Some(newer);
+            self.ask_about_update();
         }
     }
 

@@ -191,7 +191,7 @@ pub fn valid_exe(exe: &str) -> bool {
     safe_relative(exe).is_some() && exe.to_ascii_lowercase().ends_with(".exe")
 }
 
-fn valid_sha256(s: &str) -> bool {
+pub(crate) fn valid_sha256(s: &str) -> bool {
     s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit())
 }
 

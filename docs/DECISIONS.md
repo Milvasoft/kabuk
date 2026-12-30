@@ -8,6 +8,14 @@ No open decisions.
 
 ## Decided and proposed
 
+### D120 · Kabuk installs its updates by itself when told to — Decided (2026-12-30)
+Asked for by the user: updating should not need a visit to a page. `updates.install`, a switch under "Look for updates automatically", **off by default**: off, Kabuk asks as in D118 and downloads nothing. On, it changes D39 for those who turn it on: Kabuk downloads the release's `kabuk-setup.exe` and runs it.
+- **What is run:** only a setup from Kabuk's own repository's releases, over HTTPS, no larger than listed, with the SHA-256 GitHub gives for it; checked again right before it starts and held so that nothing can change it in between. This proves that the file is the one published, not who published it: the setup is not signed.
+- **When:** after five minutes without input, with nothing playing, no full screen window or game, and no notices held back. The setup stops Kabuk, which puts Windows back, installs over it (starting at sign-in stays as it was) and starts it again (`/S --start`; `/S` alone still starts nothing, for scripts). A notice says which version came.
+- **When it does not work:** that version is not tried again, and the user is asked about it with the card. A skipped version is not installed.
+- **Only the copy the setup installed:** a copy from the zip or a build only asks, and the switch says so; the Store's has neither switch.
+- **Alternative:** a button on the card that installs at once. Not done: it would stop the shell while the user works.
+
 ### D119 · The Plugins page shows instead of tells — Decided (2026-12-30)
 Asked for by the user: the page was a line of small print with several equal buttons, and nothing on it said how an installed plugin is used.
 - **A card for each plugin:** its picture (the file manager as a small window drawn with the look's own icons, others with a plain mark), whether it is installed or has a newer version, one main button for the next step (install with its size, update, or open), then the version, the licence and the source in small print.
@@ -19,7 +27,7 @@ Asked for by the user: the page was a line of small print with several equal but
 Asked for by the user: nobody opens Settings › About to press "Check for updates". A minute after its start, and then once a day, Kabuk asks GitHub for its latest release (D39's request, nothing about the user in it) and, when it is newer, asks in a card where notices show: open the download page, later (asked again after three days), or skip this version. `updates.check` turns it off; on by default.
 - **This changes the promise that Kabuk goes online only when asked to:** PRIVACY.md and README say so now. It is the only request Kabuk makes by itself.
 - **The Microsoft Store's Kabuk does not look:** the Store updates it (D84).
-- **Still nothing is downloaded or run by Kabuk (D39):** the first answer opens the release's page, and only one in Kabuk's repository.
+- **Still nothing is downloaded or run by Kabuk (D39), unless the user turns that on (D120):** the first answer opens the release's page, and only one in Kabuk's repository.
 - **It does not disturb:** the card takes no keyboard and waits while game mode or do not disturb holds notices back. GitHub out of reach is tried again an hour later without a word. What was checked, put off and skipped is in the state folder's `update.json`.
 - **Cost:** one timer, at least every four hours (timers stand still while the computer sleeps), and a thread that ends with the request.
 
@@ -335,7 +343,7 @@ There is no sound layer: Windows' own event sounds stay. `system_theme.sounds` i
 Nothing is loaded into any other process. The Explorer layer it extended was removed (D42).
 
 ### D39 · Where updates come from — Decided (2026-10-14)
-Kabuk's releases are published on GitHub, `Milvasoft/kabuk`. About's "Check for updates" asks GitHub's API for the latest release (`kabuk_core::update`, versions compared by `kabuk_core::install::newer`) and, when it is newer, offers a button that opens its release page; only a page of Kabuk's repository is opened. Kabuk downloads and runs nothing by itself: the user runs the new setup, which installs over the running copy and keeps the settings. No winget package (dropped on 2026-10-16).
+Kabuk's releases are published on GitHub, `Milvasoft/kabuk`. About's "Check for updates" asks GitHub's API for the latest release (`kabuk_core::update`, versions compared by `kabuk_core::install::newer`) and, when it is newer, offers a button that opens its release page; only a page of Kabuk's repository is opened. Kabuk downloads and runs nothing by itself (unless the user turns it on: D120): the user runs the new setup, which installs over the running copy and keeps the settings. No winget package (dropped on 2026-10-16).
 
 ### D2 · Default look: Rıhtım — Decided (2026-10-12, changed 2026-10-14)
 **Rıhtım** is shown on first launch (Ada until 2026-10-14). It is a single constant in the code (`DEFAULT_LOOK`); changing it is one line. Tests that depend on a look name it in their configuration.

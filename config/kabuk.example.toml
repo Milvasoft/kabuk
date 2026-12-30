@@ -27,6 +27,7 @@ quiet = false             # do not disturb: held back and summed up when turned 
 
 [updates]
 check = true              # looks for a newer Kabuk once a day and asks about it (not from the Store)
+install = false           # installs it by itself while you are away, instead of asking
 
 [dropdown]                # the terminal Win+Enter drops down from the top of the monitor
 command = ""              # empty: Windows Terminal (else PowerShell); or a program with its arguments

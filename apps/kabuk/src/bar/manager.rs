@@ -1378,7 +1378,7 @@ impl BarManager {
             timed("bind_bar_keys", || s.bind_bar_keys());
             timed("bind_quick_keys", || s.bind_quick_keys());
             timed("schedule_greeting", || s.schedule_greeting());
-            timed("schedule_update_check", || s.schedule_update_check());
+            timed("update_arrived", || s.update_arrived());
             timed("load_pins", || s.load_pins());
             timed("apply_cursors", || s.apply_cursors());
             timed("apply_system_colors", || s.apply_system_colors());
@@ -2081,7 +2081,7 @@ impl Shared {
                 Some(0)
             }
             update_host::MSG_RELEASE => {
-                self.release_known();
+                self.update_news();
                 Some(0)
             }
             notify_host::MSG_FAILED => {
@@ -2777,7 +2777,7 @@ impl Shared {
                 self.config_read(&[], &warnings, true);
                 self.notices_quiet();
                 if self.config().updates != before.updates {
-                    self.schedule_update_check();
+                    self.updates_set(before.updates.install);
                 }
             }
             Reload::Rejected { errors } => {

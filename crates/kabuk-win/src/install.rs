@@ -110,6 +110,15 @@ pub fn register(roots: &Roots, version: &str, size_bytes: u64) -> std::io::Resul
     Ok(())
 }
 
+/// Whether the running program is the one Kabuk's setup installed, which a newer setup
+/// replaces: not a copy from the zip, a build, or the Store's.
+pub fn runs_installed() -> bool {
+    let of = |p: PathBuf| std::fs::canonicalize(p).ok();
+    let here = std::env::current_exe().ok().and_then(of);
+    let installed = Roots::of_user(|k| std::env::var(k).ok()).and_then(|r| of(r.program_dir()));
+    !crate::package::is_packaged() && here.zip(installed).is_some_and(|(h, i)| h.parent() == Some(&i))
+}
+
 /// Whether Kabuk starts when the user signs in (the value names this installation).
 pub fn starts_at_sign_in(roots: &Roots) -> bool {
     registry::read_text(&roots.run_key(), NAME).is_some_and(|v| v.eq_ignore_ascii_case(&roots.run_command()))

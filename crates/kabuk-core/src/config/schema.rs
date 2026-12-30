@@ -244,11 +244,17 @@ pub struct Updates {
     /// Kabuk asks GitHub once a day for a newer version and asks the user about one. Not in
     /// the Microsoft Store's Kabuk, which the Store updates.
     pub check: bool,
+    /// Kabuk downloads a newer version and installs it by itself while the computer is not
+    /// used, instead of asking (DECISIONS D120).
+    pub install: bool,
 }
 
 impl Default for Updates {
     fn default() -> Self {
-        Updates { check: true }
+        Updates {
+            check: true,
+            install: false,
+        }
     }
 }
 

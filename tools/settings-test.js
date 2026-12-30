@@ -820,6 +820,14 @@ async function main() {
   check(/\[updates\]\s*check = false/.test(toml()), "update: looking by itself turned off");
   await page.click(`[data-reset="updates.check"]`); await settled();
   check((await page.locator(`[data-tgl="updates.check"]`).getAttribute("aria-checked")) === "true", "update: and on again, as by default");
+  await page.click(`[data-tgl="updates.install"]`); await settled();
+  check(/\[updates\][^[]*install = true/.test(toml()), "update: installing by itself turned on");
+  await page.click(`[data-tgl="updates.check"]`); await settled();
+  check((await page.locator(`[data-tgl="updates.install"]`).count()) === 0, "update: not looked for, nothing to install");
+  await page.click(`[data-tgl="updates.check"]`); await settled();
+  if (shots) await page.screenshot({ path: path.join(shots, "about-updates.png") });
+  await page.click(`[data-reset="updates.install"]`); await settled();
+  check((await page.locator(`[data-tgl="updates.install"]`).getAttribute("aria-checked")) === "false", "update: installing by itself off by default");
   await page.click("[data-update-check]");
   const said = async () => page.locator("[data-update-said]").getAttribute("data-update-said").catch(() => null);
   check(await until(async () => ["latest", "newer", "failed"].includes(await said()), 15000), "update: checked and answered");

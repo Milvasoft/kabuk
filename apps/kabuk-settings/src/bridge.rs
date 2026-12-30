@@ -795,6 +795,8 @@ impl Bridge {
             "problems": self.problems(&i18n),
             // Installed from the Microsoft Store, which updates it (DECISIONS D84).
             "store": kabuk_win::package::is_packaged(),
+            // Whether a newer setup replaces this copy (DECISIONS D120).
+            "installed": kabuk_win::install::runs_installed(),
             // Each language's own name, as the language choice shows them.
             "lang_names": {
                 "tr": kabuk_i18n::I18n::new(Lang::Tr).tr("lang-name"),
@@ -946,7 +948,7 @@ fn latest_release() -> Value {
             tracing::info!("Kabuk is up to date");
             json!({ "op": "update", "state": "latest" })
         }
-        Ok(Found::Newer { version, page }) => {
+        Ok(Found::Newer { version, page, .. }) => {
             tracing::info!(%version, "a newer Kabuk is out");
             json!({ "op": "update", "state": "newer", "version": version, "page": page })
         }

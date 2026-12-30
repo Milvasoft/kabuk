@@ -828,6 +828,10 @@ fn updates_are_looked_for_unless_turned_off() {
     assert!(Config::default().updates.check);
     let c = parse("schema = 1\n[updates]\ncheck = false\n").unwrap().config;
     assert!(!c.updates.check);
+    assert!(
+        !Config::default().updates.install,
+        "installed only when asked for (D120)"
+    );
 }
 
 /// PLAN M19 U20: Kabuk's notices are shown unless held back.

@@ -1103,7 +1103,7 @@ ${escapeHtml(f.text)}</textarea>
       newer: u.version ? tv("setUpdateNewer", u.version) : "",
     }[u.state];
     const open = u.state === "newer" ? ` <button class="set-btn ghost" type="button" data-update-open>${t("setUpdateGet")}</button>` : "";
-    return `${tgl("updates.check", t("setUpdateAuto"), t("setUpdateAutoH"))}<div>${check}${open}</div>${said ? `<div class="note" data-update-said="${u.state}">${escapeHtml(said)}</div>` : ""}`;
+    return `${tgl("updates.check", t("setUpdateAuto"), t("setUpdateAutoH"))}${cfg().updates.check ? tgl("updates.install", t("setUpdateInstall"), t(S.installed ? "setUpdateInstallH" : "setUpdateInstallNot")) : ""}<div>${check}${open}</div>${said ? `<div class="note" data-update-said="${u.state}">${escapeHtml(said)}</div>` : ""}`;
   }
 
   const PAGES = { look: lookPage, wall: wallPage, saver: saverPage, bar: barPage, windows: windowsPage, desktops: desktopsPage, plugins: pluginsPage, rules: rulesPage, game: gamePage, launcher: launcherPage, capture: capturePage, expansion: expansionPage, keys: keysPage, lang: langPage, oled: oledPage, about: aboutPage };

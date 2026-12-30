@@ -6,7 +6,8 @@
 //! uninstall entry), then starts Kabuk.
 //!
 //! `/S` (or `--quiet`) installs without asking anything and does not start Kabuk, for
-//! scripts. Exit codes: 0 installed, 1602 cancelled by the user, others failed.
+//! scripts; with `--start` it starts Kabuk at the end all the same, for the Kabuk that
+//! updates itself (DECISIONS D120). Exit codes: 0 installed, 1602 cancelled by the user, others failed.
 
 #![windows_subsystem = "windows"]
 
@@ -43,6 +44,11 @@ fn quiet(args: &[String]) -> bool {
     })
 }
 
+/// Whether a silent install starts Kabuk at the end.
+fn starts(args: &[String]) -> bool {
+    args.iter().any(|a| a == kabuk_core::update::SETUP_START)
+}
+
 fn run(args: Vec<String>) -> i32 {
     let quiet = quiet(&args);
     // Started from the Downloads folder: libraries and the programs started later are not
@@ -72,7 +78,14 @@ fn run(args: Vec<String>) -> i32 {
     });
     // Asked before installing: Kabuk's folder alone in `Path` afterwards is no sign.
     let emptied = kabuk_win::install::path_was_emptied(&roots);
-    match install(&roots, startup) {
+    let done = install(&roots, startup);
+    if quiet && starts(&args) {
+        // Also when it failed: the Kabuk it stopped comes back.
+        if let Err(e) = Command::new(roots.program_dir().join(START)).spawn() {
+            eprintln!("Kabuk not started: {e}");
+        }
+    }
+    match done {
         Ok(()) => {
             if emptied {
                 warn(&i18n.tr("setup-path-emptied"));
@@ -177,11 +190,22 @@ mod tests {
     use super::*;
     use kabuk_core::install::PROGRAMS;
 
+    fn args(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
     #[test]
     fn silent_switches_are_understood() {
-        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert!(quiet(&args(&["/S"])) && quiet(&args(&["/silent"])) && quiet(&args(&["--quiet"])));
         assert!(!quiet(&args(&[])) && !quiet(&args(&["/x"])));
+    }
+
+    /// DECISIONS D120: what Kabuk starts the setup with is understood here.
+    #[test]
+    fn a_kabuk_that_updates_itself_is_not_asked_and_comes_back() {
+        let own = args(&kabuk_core::update::SETUP_ARGS);
+        assert!(quiet(&own) && starts(&own));
+        assert!(!starts(&args(&["/S"])), "scripts start nothing");
     }
 
     /// Found by the user: Kabuk stopped starting at sign-in after silent updates.

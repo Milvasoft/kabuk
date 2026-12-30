@@ -64,6 +64,8 @@ pub enum Notice {
     /// `kabuk` was started while it already ran: the running one gave way to the new one,
     /// as asked for by the user on 2026-10-14 (PLAN M19 U20).
     StartedAgain,
+    /// Kabuk installed a newer version of itself (DECISIONS D120).
+    Updated,
 }
 
 /// What did not happen, for [`Notice::Failed`].
@@ -144,6 +146,7 @@ impl Notice {
             Notice::DesktopMissing { .. } => ("notify-desktop-missing", None),
             Notice::AlreadyRunning => ("notify-already-running", Some("notify-already-running-s")),
             Notice::StartedAgain => ("notify-started-again", Some("notify-started-again-s")),
+            Notice::Updated => ("notify-updated", None),
         }
     }
 
@@ -158,7 +161,7 @@ impl Notice {
             | Notice::Tiled
             | Notice::Layout { .. } => "tile",
             Notice::GameOn | Notice::GameOff { .. } => "pad",
-            Notice::Copied => "check",
+            Notice::Copied | Notice::Updated => "check",
             Notice::QuietOff { .. } => "bell",
             Notice::ConfigRejected { .. }
             | Notice::ConfigUnknown { .. }
@@ -183,6 +186,10 @@ impl Notice {
         let (title, sub) = self.keys();
         let sub = match (self, sub) {
             (_, Some(key)) => i18n.tr(key),
+            (Notice::Updated, None) => i18n.tr_args(
+                "notify-updated-s",
+                &[("value", env!("CARGO_PKG_VERSION").to_string().into())],
+            ),
             (Notice::DesktopMissing { count }, None) => i18n.tr_args(
                 "notify-desktop-missing-s",
                 &[("value", kabuk_i18n::Arg::Num(f64::from(count)))],
@@ -322,6 +329,7 @@ mod tests {
                 Notice::QuietOff { missed: 4 },
                 Notice::AlreadyRunning,
                 Notice::StartedAgain,
+                Notice::Updated,
             ]
             .into_iter()
             .chain(Failure::ALL.map(Notice::Failed))
