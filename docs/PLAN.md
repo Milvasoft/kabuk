@@ -236,6 +236,7 @@ Status: all criteria but mixed DPI are met; I chose to try mixed DPI at the end 
 - Own surfaces: DirectComposition animations (launcher, notification, OSD, workspace indicator, mode transition).
 - Window transitions: spike of the DWM thumbnail approach (ARCHITECTURE §7); if successful, full implementation, otherwise instant transitions and a decision record.
 - Animation setting Full/Reduced/Off, follows the Windows setting, off in game mode.
+- More motion since M26 (DECISIONS D116).
 
 **Done criteria**
 - [x] No dropped frames on own surfaces (measured with DComp frame statistics). *Measured with the desktop compositor's own counters (`DwmGetCompositionTimingInfo`: frames composed, missed, dropped; `kabuk_win::screen::Frames`), which cover every surface DComp hands to DWM: no frame missed or dropped while a notice enters and leaves (`a_notice_fades_in_and_out_letting_the_mouse_through`), while the bars blend into a new mode (`a_mode_change_blends_the_bar_into_its_new_look`) and while other programs' windows move (`a_layout_change_plays_the_move_and_the_overlay_goes`). Monitor 1 (main) runs at 360 Hz: one frame per refresh in the thumbnail spike (D35).*
@@ -683,3 +684,16 @@ Typed abbreviations become longer text anywhere in Windows, in the manner of esp
 
 **Later**
 - Forms to fill in; shell commands and scripts, which need the user's word for each snippet; rules per program; `word` on the right side; espanso's packages and subfolders; its files followed as they change; an integration test over `kabuk-testapp`.
+
+## M26 · Motion and an introduction `[~]`
+
+Kabuk's own surfaces move more, and a newcomer is shown around (asked for by the user on 2026-12-30). Rule and choices: DECISIONS D116.
+
+**Done criteria**
+- [x] Popups grow from the mouse, with a small spring, and their rows come one after another; at Reduced they only fade, at Off they are there at once. *Unit tests of `kabuk_ui::motion` and `kabuk_ui::cascade`; a panel in a trial window read from the screen at six moments, and its end compared with the panel drawn whole: no pixel differs by more than 1 of 255.*
+- [x] A light follows the mouse over the bar's parts. *`the_light_is_around_its_part_and_inside_the_bar`, `the_apps_and_what_shows_nothing_get_no_light`; coming, pressed, moving on and going seen in the trial window.*
+- [x] The settings page moves, and its ground has a soft light over which every text can be read. *`tools/settings-test.js`; contrast measured over 12 looks, both modes and four accents: quiet text at least 5.07:1, the accent 4.58:1.*
+- [x] The introduction: six steps, every choice written, skipped at any step, seen again from About; both languages. *`tools/settings-test.js`, `the_page_can_close_its_window`.*
+- [ ] It opens on the first start of the shell. *Written; not tried with the shell running.*
+- [ ] The integration tests over the shell. *Two expectations changed with the durations (`bar.rs`, `ipc.rs`); not run.*
+- [ ] Idle CPU unchanged and no frame dropped with the new motion. *No timer was added; not measured.*
