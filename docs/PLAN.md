@@ -697,3 +697,14 @@ Kabuk's own surfaces move more, and a newcomer is shown around (asked for by the
 - [x] It opens on the first start of the shell, in the middle of the main monitor. *Tried on my desktop with a state folder of its own, windows open on two monitors; `the_introduction_is_in_the_middle_at_the_monitors_scale`.*
 - [ ] The integration tests over the shell. *Two expectations changed with the durations (`bar.rs`, `ipc.rs`); not run.*
 - [ ] Idle CPU unchanged and no frame dropped with the new motion. *No timer was added. On my desktop in use, with a live wallpaper, two minutes each way: the shell 750 and 766 ms a minute with 1.0.29, 781 and 766 ms with this. The ten-minute run on an untouched desktop and the frame count are still to do.*
+
+## M27 · Requests from daily use (2026-12-30) `[~]`
+
+Smaller requests that came with M26 (asked for by the user on 2026-12-30): DECISIONS D117 to D121.
+
+**Done criteria**
+- [x] D117: screenshots open in the editor and skip the clipboard when switched so; the capture bar's buttons still copy and edit. *Unit tests in `kabuk-capture` (`keep.rs`); `tools/settings-test.js` writes both switches.*
+- [x] D118: Kabuk looks for its updates a minute after its start and once a day, and asks in a card; later and skip are kept in `update.json`; the Store's copy does not look. *Unit tests of `kabuk_core::update` and the card's state; the card tried on a desktop with a release answer read from a file (`KABUK_RELEASE_ANSWER`).*
+- [x] D119: the Plugins page shows each plugin as a card with how it is used. *`tools/settings-test.js` (none installed, downloading, installed).*
+- [ ] D120: with `updates.install` on, the setup is downloaded, checked and run while nobody uses the computer, and Kabuk comes back. *Unit tests: only Kabuk's own release's setup with GitHub's SHA-256 is taken, a file that is not it is neither kept nor started, a held setup cannot be changed, the setup understands `/S --start`. Checked by hand: GitHub's `digest` for 1.0.29's `kabuk-setup.exe` matches the downloaded file. Not tried: a real update from one release to the next (it needs two releases with D120 in them).*
+- [ ] D121: a new window shares the room with the maximised one on screen; a window that opens maximised takes no tile. *Unit tests in `kabuk-layout` (`desk_tests.rs`); the side by side case tried on a desktop. `a_new_window_shares_the_room_with_the_maximised_one` (`wm.rs`) written, not run. Not tried: a window aside coming to the front, or restored from maximised by hand.*

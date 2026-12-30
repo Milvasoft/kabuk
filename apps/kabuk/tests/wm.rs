@@ -8,7 +8,8 @@
 //! hung window (message loop blocked), an owned dialog and a splash screen, a gap change
 //! in the file, the frame reset on a clean exit, the action time budget, swap / float /
 //! close on the focused window, the bar showing the window manager's workspaces, a window
-//! minimised before the shell started, a window that gets its title only after showing.
+//! minimised before the shell started, a window that gets its title only after showing, a
+//! new window beside a maximised one and a window that opens maximised (D121).
 //!
 //! Run with: `cargo test -p kabuk --features integration -- --test-threads=1`
 
@@ -1744,4 +1745,48 @@ fn a_program_opening_full_screen_is_left_alone() {
         "the game was taken in"
     );
     assert_eq!(sandbox.log_lines(&format!("managing window hwnd={}", normal.hwnd.0)), 1);
+}
+
+/// D121: a new window shares the room with the maximised one on screen instead of taking a
+/// corner beside the windows behind it; a window that opens maximised takes no tile and
+/// leaves the others as they are.
+#[test]
+fn a_new_window_shares_the_room_with_the_maximised_one() {
+    let sandbox = Sandbox::new();
+    let _wm = Wm::start(&sandbox, &config(NO_GAME));
+    let a = open("max-a", &[]);
+    assert!(wait_until(SETTLE, || fills(&a)).is_some(), "a: {:?}", frame(&a));
+    assert!(a.hwnd.maximize_async());
+    assert!(
+        wait_until(SETTLE, || a.hwnd.is_maximized()).is_some(),
+        "a not maximised"
+    );
+    let b = open("max-b", &[]);
+    let m = monitor_of(&a);
+    let g = gap_on(&m);
+    let side_by_side = || {
+        let (Some(fa), Some(fb)) = (frame(&a), frame(&b)) else {
+            return false;
+        };
+        let area = inset(m.work_area, g);
+        !a.hwnd.is_maximized() && fa.left == area.left && fb.right == area.right && fa.right + g == fb.left
+    };
+    assert!(
+        wait_until(SETTLE, side_by_side).is_some(),
+        "a {:?} (maximised {}), b {:?}",
+        frame(&a),
+        a.hwnd.is_maximized(),
+        frame(&b)
+    );
+    let (fa, fb) = (frame(&a), frame(&b));
+    let c = open("max-c", &["--maximized"]);
+    assert!(
+        wait_until(SETTLE, || c.hwnd.is_maximized()).is_some(),
+        "c not maximised"
+    );
+    // Nothing is to happen: wait as the other "nothing moves" checks do.
+    std::thread::sleep(QUIET);
+    assert!(c.hwnd.is_maximized(), "c was restored");
+    assert_eq!((frame(&a), frame(&b)), (fa, fb), "a and b moved for a maximised window");
+    assert_eq!(sandbox.restore().0, 0);
 }
