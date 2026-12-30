@@ -7,10 +7,10 @@ use std::cell::RefCell;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CHILDID_SELF, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_NAMECHANGE,
-    EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
-    EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART, OBJID_WINDOW,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    GetWindowThreadProcessId, CHILDID_SELF, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
+    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED,
+    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND,
+    EVENT_SYSTEM_MOVESIZESTART, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
 };
 
 use crate::window::Hwnd;
@@ -30,6 +30,9 @@ pub enum WindowEvent {
     /// Its title changed: a window ignored for having none when it showed (Unity, some
     /// Electron apps) is looked at again.
     Renamed(Hwnd),
+    /// It moved or changed size (also restored from maximised); told only for the
+    /// programs of a [`PlaceWatch`], as every window's would wake Kabuk all the time.
+    Placed(Hwnd),
 }
 
 /// The event ranges hooked (each `SetWinEventHook` takes a contiguous range).
@@ -68,6 +71,7 @@ fn translate(event: u32, hwnd: Hwnd, object: i32, child: i32, top_level: impl Fn
         EVENT_OBJECT_CLOAKED => WindowEvent::Cloaked(hwnd),
         EVENT_OBJECT_UNCLOAKED => WindowEvent::Uncloaked(hwnd),
         EVENT_OBJECT_NAMECHANGE => WindowEvent::Renamed(hwnd),
+        EVENT_OBJECT_LOCATIONCHANGE => WindowEvent::Placed(hwnd),
         _ => return None,
     };
     top_level(hwnd).then_some(e)
@@ -127,12 +131,39 @@ impl Drop for WindowEvents {
     }
 }
 
+/// Tells [`WindowEvent::Placed`] of one window's thread to this thread's
+/// [`WindowEvents`] sink until dropped.
+pub struct PlaceWatch(HWINEVENTHOOK);
+
+impl PlaceWatch {
+    /// `None` when the window is gone or Windows refuses.
+    pub fn start(window: Hwnd) -> Option<PlaceWatch> {
+        let mut pid = 0;
+        // SAFETY: fills `pid` for a window handle; a stale one gives thread 0.
+        let thread = unsafe { GetWindowThreadProcessId(window.raw(), Some(&mut pid)) };
+        if thread == 0 {
+            return None;
+        }
+        const MOVED: u32 = EVENT_OBJECT_LOCATIONCHANGE;
+        // SAFETY: as in `WindowEvents::start`, for one thread's windows.
+        let h = unsafe { SetWinEventHook(MOVED, MOVED, None, Some(on_event), pid, thread, FLAGS) };
+        (!h.is_invalid()).then_some(PlaceWatch(h))
+    }
+}
+
+impl Drop for PlaceWatch {
+    fn drop(&mut self) {
+        // SAFETY: unhooks the hook installed in `start`.
+        let _ = unsafe { UnhookWinEvent(self.0) };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     //! Edge cases: child objects and non-window objects are dropped, a null handle is
     //! dropped, destroy needs no top-level check, unknown events are dropped.
     use super::*;
-    use windows::Win32::UI::WindowsAndMessaging::{EVENT_OBJECT_LOCATIONCHANGE, OBJID_CARET};
+    use windows::Win32::UI::WindowsAndMessaging::{EVENT_OBJECT_REORDER, OBJID_CARET};
 
     const W: Hwnd = Hwnd(0x40);
 
@@ -154,7 +185,11 @@ mod tests {
             translate(EVENT_OBJECT_DESTROY, W, me, selfid, not_top),
             Some(WindowEvent::Destroyed(W))
         );
-        assert_eq!(translate(EVENT_OBJECT_LOCATIONCHANGE, W, me, selfid, top), None);
+        assert_eq!(
+            translate(EVENT_OBJECT_LOCATIONCHANGE, W, OBJID_CARET.0, selfid, top),
+            None
+        );
+        assert_eq!(translate(EVENT_OBJECT_REORDER, W, me, selfid, top), None);
         for (event, expected) in [
             (EVENT_SYSTEM_FOREGROUND, WindowEvent::Foreground(W)),
             (EVENT_SYSTEM_MOVESIZESTART, WindowEvent::MoveSizeStart(W)),
@@ -165,6 +200,7 @@ mod tests {
             (EVENT_OBJECT_CLOAKED, WindowEvent::Cloaked(W)),
             (EVENT_OBJECT_UNCLOAKED, WindowEvent::Uncloaked(W)),
             (EVENT_OBJECT_NAMECHANGE, WindowEvent::Renamed(W)),
+            (EVENT_OBJECT_LOCATIONCHANGE, WindowEvent::Placed(W)),
         ] {
             assert_eq!(translate(event, W, me, selfid, top), Some(expected));
         }

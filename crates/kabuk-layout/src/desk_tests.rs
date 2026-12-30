@@ -7,7 +7,9 @@
 //! closing on it, moved out of it), tabbed groups (joining, switching tabs, a member
 //! closing, minimised, floated or moved away, the group broken up, a floating workspace),
 //! a window found minimised (known at once, joining the layout when restored),
-//! random operation sequences.
+//! windows aside (one maximised window, tiles covered by it, one that covers and is covered,
+//! a group, a floating workspace, minimised, floated and moved while aside), random
+//! operation sequences.
 
 use proptest::prelude::*;
 
@@ -1712,6 +1714,137 @@ fn a_hidden_tab_cannot_refuse_a_place() {
 
 // ---------------------------------------------------------------- properties
 
+/// The tiles on Monitor 1 and Monitor 2 now, by window.
+fn tiles(d: &Desk) -> Vec<(WindowId, Rect)> {
+    let mut v: Vec<_> = d
+        .visible_windows()
+        .into_iter()
+        .filter(|id| !d.is_floating(*id) && !d.is_aside(*id))
+        .filter_map(|id| Some((id, d.rect_of(id)?)))
+        .collect();
+    v.sort_by_key(|(id, _)| *id);
+    v
+}
+
+/// Found by the user: with one maximised window on screen a new one came tiny in the bottom
+/// right corner, as every window behind the maximised one kept a tile.
+#[test]
+fn a_new_window_shares_the_room_with_the_maximised_one_only() {
+    let mut d = desk(false);
+    for id in 1..=5 {
+        d.add(new(id));
+    }
+    let area = M1_AREA.inset(10);
+    // 3 is maximised and in front of all but 5, which is a small part of the screen.
+    assert_eq!(
+        d.make_room(M1, &[(3, true), (5, false), (1, true), (2, false), (4, false)]),
+        Some(3)
+    );
+    d.add(new(6));
+    let t = tiles(&d);
+    assert_eq!(t.iter().map(|(id, _)| *id).collect::<Vec<_>>(), vec![3, 6]);
+    assert!(t.iter().all(|(_, r)| r.h == area.h && r.w > area.w / 2 - 10), "{t:?}");
+    // The others are where they were, and still on the workspace.
+    assert_eq!(d.aside_windows(), vec![1, 2, 4, 5]);
+    assert_eq!(d.visible_windows().len(), 6);
+    assert!(!d.is_floating(1));
+    // One brought to the front tiles again; the focus keys do not reach those covered.
+    d.focused(3);
+    assert_eq!(d.focus_toward(Toward::Right), Some(Effect::Focus(6)));
+    assert_eq!(placed(&d.rejoin(2)), vec![2, 3, 6]);
+    assert_eq!(d.rejoin(2), vec![]);
+    // The next one opens beside the tiles seen, 1 staying behind them.
+    assert_eq!(d.make_room(M1, &[(6, false), (3, false), (2, false), (1, true)]), None);
+    assert_eq!(placed(&d.add(new(7))), vec![2, 3, 6, 7]);
+    // The tiles close: nothing behind moves by itself.
+    for id in [2, 3, 6, 7] {
+        d.remove(id);
+    }
+    assert_eq!(placed(&d.rejoin(4)), vec![4]);
+    assert_eq!(tiles(&d), vec![(4, area)]);
+}
+
+#[test]
+fn a_maximised_window_seen_beside_a_tile_shares_the_room_too() {
+    // The user's screenshot: 1 in front of the maximised 2, which showed in the other half.
+    let mut d = desk(false);
+    d.add(new(1));
+    d.add(new(2));
+    d.add(new(3));
+    assert_eq!(d.make_room(M1, &[(1, false), (2, true), (3, false)]), Some(2));
+    d.add(new(4));
+    assert_eq!(tiles(&d).iter().map(|(id, _)| *id).collect::<Vec<_>>(), vec![1, 2, 4]);
+}
+
+#[test]
+fn a_window_that_comes_maximised_leaves_the_others_their_room() {
+    let mut d = desk(false);
+    d.add(new(1));
+    d.add(new(2));
+    assert_eq!(placed(&d.set_aside(2)), vec![1]);
+    assert_eq!(tiles(&d), vec![(1, M1_AREA.inset(10))]);
+    assert_eq!(d.set_aside(2), vec![]);
+    // Kabuk starts with 4 maximised, over 5 and under 1.
+    d.add(new(4));
+    d.add(new(5));
+    assert_eq!(placed(&d.cover(M1, &[(1, false), (4, true), (5, false)])), vec![1]);
+    assert_eq!(d.cover(M1, &[(1, false)]), vec![], "nothing is maximised");
+    assert_eq!(d.make_room("gone", &[(1, true)]), None);
+    // On a floating workspace nothing goes aside, and what was aside floats with the rest.
+    d.toggle_workspace_floating(M1);
+    assert!(d.aside_windows().is_empty() && d.is_floating(4));
+    assert_eq!(d.make_room(M1, &[(1, true), (4, false)]), None);
+    assert_eq!(d.set_aside(1), vec![]);
+    d.toggle_workspace_floating(M1);
+    assert_eq!(tiles(&d).len(), 4);
+}
+
+#[test]
+fn a_window_aside_is_still_the_tile_it_was() {
+    let mut d = desk(true);
+    for id in 1..=4 {
+        d.add(new(id));
+    }
+    // A tabbed group goes aside and comes back whole.
+    d.toggle_group(4);
+    d.focused(4);
+    d.add(new(5));
+    assert_eq!(d.group_of(5).map(|g| g.len()), Some(2));
+    d.set_aside(5);
+    assert_eq!(d.aside_windows(), vec![4, 5]);
+    assert!(d.tab_strips().is_empty());
+    d.rejoin(5);
+    assert!(d.aside_windows().is_empty() && d.tab_strips().len() == 1);
+    // Minimised and restored: a tile.
+    d.set_aside(1);
+    d.park(1);
+    assert_eq!(d.parked_tile(1), Some(M1));
+    assert!(placed(&d.unpark(1)).contains(&1) && !d.is_aside(1));
+    assert_eq!(d.parked_tile(1), None);
+    // Floated by the shortcut or a drag, it floats; moved by the keys, it tiles first.
+    d.set_aside(1);
+    d.toggle_floating(1);
+    assert!(d.is_floating(1) && !d.is_aside(1));
+    d.set_aside(2);
+    d.moved(
+        2,
+        Rect {
+            x: 50,
+            y: 90,
+            w: 700,
+            h: 500,
+        },
+    );
+    assert!(d.is_floating(2) && !d.is_aside(2));
+    d.set_aside(3);
+    d.focused(3);
+    assert!(placed(&d.swap_toward(Toward::Right)).contains(&3) && !d.is_aside(3));
+    // To the hidden workspace: it tiles there.
+    d.set_aside(3);
+    d.to_scratchpad(3);
+    assert!(d.aside_windows().is_empty());
+}
+
 #[derive(Clone, Debug)]
 enum Op {
     Add(u8, bool, Option<u32>),
@@ -1730,6 +1863,10 @@ enum Op {
     Focus(u8),
     ToggleGroup(u8),
     SelectTab(u8),
+    Aside(u8),
+    Rejoin(u8),
+    /// A window opens on Monitor 1 while window `.1` is maximised, in front of those after it.
+    Open(u8, u8),
 }
 
 fn arb_op() -> impl Strategy<Value = Op> {
@@ -1750,6 +1887,9 @@ fn arb_op() -> impl Strategy<Value = Op> {
         1 => (0u8..12).prop_map(Op::Focus),
         1 => (0u8..12).prop_map(Op::ToggleGroup),
         1 => (0u8..12).prop_map(Op::SelectTab),
+        1 => (0u8..12).prop_map(Op::Aside),
+        1 => (0u8..12).prop_map(Op::Rejoin),
+        2 => (0u8..12, 0u8..12).prop_map(|(i, top)| Op::Open(i, top)),
     ]
 }
 
@@ -1838,6 +1978,18 @@ proptest! {
                 }
                 Op::ToggleGroup(i) => d.toggle_group(id(i)),
                 Op::SelectTab(i) => d.select_tab(id(i)),
+                Op::Aside(i) => d.set_aside(id(i)),
+                Op::Rejoin(i) => d.rejoin(id(i)),
+                Op::Open(i, top) => {
+                    if d.contains(id(i)) {
+                        continue;
+                    }
+                    // Every window is on screen, one of them maximised.
+                    let stack: Vec<_> = (0..12).map(|j| (id(j), j == top)).collect();
+                    d.make_room(M1, &stack);
+                    screen.visible.insert(id(i));
+                    d.add(new(id(i)))
+                }
             };
             // Every Hide/Show names a known window, and nothing is hidden twice in a row
             // without a Show in between (the state file would record it twice).
@@ -1855,7 +2007,7 @@ proptest! {
             for scratch in [false, true] {
                 let tiled: Vec<Rect> = expected
                     .iter()
-                    .filter(|w| !d.is_floating(**w) && d.in_scratchpad(**w) == scratch)
+                    .filter(|w| !d.is_floating(**w) && !d.is_aside(**w) && d.in_scratchpad(**w) == scratch)
                     .filter_map(|w| screen.rects.get(w).copied())
                     .collect();
                 for (i, a) in tiled.iter().enumerate() {

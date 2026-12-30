@@ -141,6 +141,10 @@ struct Entry {
     /// The tabbed group it belongs to, and whether it is a member hidden behind the shown one.
     group: Option<u64>,
     tab_hidden: bool,
+    /// A tile that gave its place up: maximised, or covered by a maximised window when
+    /// another window opened (DECISIONS D121). `floating` is set with it, so the layout
+    /// leaves it out; it tiles again with [`Desk::rejoin`].
+    aside: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -186,8 +190,9 @@ fn adopt(e: &mut Entry, floats: bool) {
         e.group = None;
         e.tab_hidden = false;
     }
-    if floats && !e.floating {
+    if floats && (!e.floating || e.aside) {
         e.float_rect = current_rect(e);
+        e.aside = false;
         e.floating = true;
         e.by_layout = true;
     } else if !floats && e.by_layout {
@@ -299,7 +304,131 @@ impl Desk {
     }
 
     pub fn is_floating(&self, id: WindowId) -> bool {
-        self.entry(id).is_some_and(|e| e.floating)
+        self.entry(id).is_some_and(|e| e.floating && !e.aside)
+    }
+
+    /// A tile that takes no room now (see [`Desk::make_room`]).
+    pub fn is_aside(&self, id: WindowId) -> bool {
+        self.entry(id).is_some_and(|e| e.aside)
+    }
+
+    /// Every window [`Desk::is_aside`] holds for.
+    pub fn aside_windows(&self) -> Vec<WindowId> {
+        self.monitors
+            .iter()
+            .flat_map(|m| m.workspaces.iter().flat_map(|w| w.entries.iter()))
+            .filter(|e| e.aside)
+            .map(|e| e.id)
+            .collect()
+    }
+
+    /// The monitor a minimised window tiles on once it is back; `None` for one that floats.
+    pub fn parked_tile(&self, id: WindowId) -> Option<&str> {
+        let p = self.parked.get(&id)?;
+        (!p.entry.floating && !p.scratch).then_some(p.monitor.as_str())
+    }
+
+    /// Before a window tiles on `monitor`: only what the user sees there shares the room
+    /// with it (found by the user: beside one maximised window a new one was tiny, as the
+    /// windows behind it had tiles too). `stack` is the windows on screen, front first,
+    /// with whether each is maximised. The tiles covered by the first maximised one go
+    /// aside, and it is returned to be restored beside the new window; aside already with
+    /// the tiles all in front of it, it is covered too and stays so. The caller lays the monitor out,
+    /// by adding the window.
+    pub fn make_room(&mut self, monitor: &str, stack: &[(WindowId, bool)]) -> Option<WindowId> {
+        let (at, front, behind, covered) = self.under_maximised(monitor, stack)?;
+        self.mark_aside(at, &behind, true);
+        self.mark_aside(at, &[front], covered);
+        (!covered).then_some(front)
+    }
+
+    /// As [`Desk::make_room`] when nothing opens (Kabuk starts): the first maximised window
+    /// stays as it is, and it and what it covers take no tile.
+    pub fn cover(&mut self, monitor: &str, stack: &[(WindowId, bool)]) -> Vec<Effect> {
+        let Some((at, front, mut behind, _)) = self.under_maximised(monitor, stack) else {
+            return Vec::new();
+        };
+        behind.push(front);
+        let before = self.visible_set();
+        self.mark_aside(at, &behind, true);
+        self.sync(&before, &[at], None)
+    }
+
+    /// On `monitor`'s active workspace, when it tiles: the first maximised tile of `stack`,
+    /// the tiles behind it, and whether the tiles in front of it fill the monitor (it has
+    /// no place among them, and none is behind it).
+    #[allow(clippy::type_complexity)]
+    fn under_maximised(
+        &self,
+        monitor: &str,
+        stack: &[(WindowId, bool)],
+    ) -> Option<((usize, usize), WindowId, Vec<WindowId>, bool)> {
+        let m = self.monitor(monitor)?;
+        let w = self.monitors[m].active;
+        let ws = &self.monitors[m].workspaces[w];
+        if ws.floats(&self.settings) {
+            return None;
+        }
+        let tile = |id: WindowId| {
+            ws.entries
+                .iter()
+                .find(|e| e.id == id && !e.tab_hidden && (e.aside || !e.floating))
+        };
+        let here: Vec<(&Entry, bool)> = stack.iter().filter_map(|(id, max)| Some((tile(*id)?, *max))).collect();
+        let first = here.iter().position(|(_, max)| *max)?;
+        let behind: Vec<WindowId> = here[first + 1..].iter().map(|(e, _)| e.id).collect();
+        let front = here[first].0;
+        let placed_before = here[..first].iter().any(|(e, _)| !e.aside);
+        let placed_behind = here[first + 1..].iter().any(|(e, _)| !e.aside);
+        let covered = front.aside && placed_before && !placed_behind;
+        Some(((m, w), front.id, behind, covered))
+    }
+
+    /// Puts tiles aside, or back among the tiles, with the rest of their tabbed groups.
+    fn mark_aside(&mut self, (m, w): (usize, usize), ids: &[WindowId], aside: bool) {
+        let entries = &mut self.monitors[m].workspaces[w].entries;
+        let groups: BTreeSet<u64> = entries
+            .iter()
+            .filter(|e| ids.contains(&e.id))
+            .filter_map(|e| e.group)
+            .collect();
+        for e in entries
+            .iter_mut()
+            .filter(|e| ids.contains(&e.id) || e.group.is_some_and(|g| groups.contains(&g)))
+            .filter(|e| e.aside != aside && e.floating != aside)
+        {
+            e.aside = aside;
+            e.floating = aside;
+        }
+    }
+
+    /// A tiled window that opened or came back maximised takes no tile: the others keep
+    /// the room they have behind it.
+    pub fn set_aside(&mut self, id: WindowId) -> Vec<Effect> {
+        self.set_place(id, true)
+    }
+
+    /// A window that had gone aside is seen again, no longer maximised: it tiles.
+    pub fn rejoin(&mut self, id: WindowId) -> Vec<Effect> {
+        self.set_place(id, false)
+    }
+
+    fn set_place(&mut self, id: WindowId, aside: bool) -> Vec<Effect> {
+        let Some((m, w, i)) = self.find(id) else {
+            return Vec::new();
+        };
+        let e = &self.monitors[m].workspaces[w].entries[i];
+        if e.aside == aside || e.floating == aside {
+            return Vec::new();
+        }
+        let before = self.visible_set();
+        self.mark_aside((m, w), &[id], aside);
+        let reflow = if w == self.monitors[m].active {
+            vec![(m, w)]
+        } else {
+            Vec::new()
+        };
+        self.sync(&before, &reflow, None)
     }
 
     /// The monitor key and 1-based workspace of a window.
@@ -428,6 +557,7 @@ impl Desk {
             by_layout: false,
             group: None,
             tab_hidden: false,
+            aside: false,
         };
         adopt(&mut entry, self.monitors[m].workspaces[target].floats(&self.settings));
         // Opened while a group of this workspace has the focus: it joins it as the shown tab.
@@ -550,6 +680,7 @@ impl Desk {
             by_layout: false,
             group: None,
             tab_hidden: false,
+            aside: false,
         };
         adopt(&mut entry, self.monitors[m].workspaces[target].floats(&self.settings));
         let index = self.monitors[m].workspaces[target].entries.len();
@@ -613,6 +744,8 @@ impl Desk {
         } else {
             Vec::new()
         };
+        // Back, it tiles as any other.
+        tile_again(&mut entry);
         let monitor = self.monitors[m].info.key.clone();
         self.parked.insert(
             id,
@@ -768,6 +901,7 @@ impl Desk {
         };
         // It tiles there, whatever it did on its workspace.
         entry.floating = false;
+        entry.aside = false;
         entry.by_layout = false;
         entry.home = None;
         self.scratch.entries.push(entry);
@@ -888,7 +1022,8 @@ impl Desk {
         let before = self.visible_set();
         self.leave_group(m, w, i);
         let entry = &mut self.monitors[m].workspaces[w].entries[i];
-        entry.floating = !entry.floating;
+        entry.floating = entry.aside || !entry.floating;
+        entry.aside = false;
         entry.by_layout = false;
         let now_floating = entry.floating;
         let back_to = entry.float_rect;
@@ -980,6 +1115,9 @@ impl Desk {
             return Vec::new();
         }
         let entry = &self.monitors[m].workspaces[w].entries[i];
+        if entry.aside && !self.settings.drag_to_float {
+            return self.rejoin(id);
+        }
         let was = current_rect(entry);
         if now == was && !entry.floating {
             return Vec::new();
@@ -1033,6 +1171,7 @@ impl Desk {
         let mut entry = self.monitors[m].workspaces[w].entries.remove(i);
         let tiled = !entry.floating;
         entry.floating = true;
+        entry.aside = false;
         entry.float_rect = now;
         let to = self.monitor_at(now);
         let to_ws = self.monitors[to].active;
@@ -1219,7 +1358,7 @@ impl Desk {
     /// The nearest visible window from the focused one in a direction, on any monitor.
     pub fn focus_toward(&self, dir: Toward) -> Option<Effect> {
         let from = self.focused?;
-        let target = self.neighbour(from, dir, |_| true)?;
+        let target = self.neighbour(from, dir, |id| !self.is_aside(id))?;
         Some(Effect::Focus(target))
     }
 
@@ -1233,6 +1372,10 @@ impl Desk {
         let Some((m, w, i)) = self.find(from) else {
             return Vec::new();
         };
+        if self.monitors[m].workspaces[w].entries[i].aside {
+            // First it is a tile again; the next press moves it.
+            return self.rejoin(from);
+        }
         if self.monitors[m].workspaces[w].entries[i].floating {
             return self.float_toward(from, dir);
         }
@@ -1870,8 +2013,15 @@ fn show_next_tab(ws: &mut Workspace, gone: &Entry, i: usize) -> Option<WindowId>
     Some(ws.entries[j].id)
 }
 
+/// A window that had gone aside leaves its workspace as the tile it is.
+fn tile_again(e: &mut Entry) {
+    if std::mem::take(&mut e.aside) {
+        e.floating = false;
+    }
+}
+
 fn current_rect(e: &Entry) -> Rect {
-    if e.floating {
+    if e.floating && !e.aside {
         e.float_rect
     } else {
         e.tiled_rect.unwrap_or(e.float_rect)

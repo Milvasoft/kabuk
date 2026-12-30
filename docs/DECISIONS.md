@@ -8,6 +8,15 @@ No open decisions.
 
 ## Decided and proposed
 
+### D121 · A new window shares the room with the windows on screen — Decided (2026-12-30)
+Found by the user: with one maximised window on screen, a new one came tiny in the bottom right corner. A maximised window kept its tile, and so did every window behind it, so the new one got a sixth of a screen that looked empty.
+- **When a window opens or comes back from the bar,** the maximised window the user sees is restored and the two share the room. The windows it covered go aside: they stay where they are and keep their workspace, but take no tile. Maximised and behind the tiles, it is covered as well and is left alone.
+- **A window aside tiles again** when it comes to the front, or when it is restored from maximised.
+- **A window that opens or comes back maximised** takes no tile, and neither do the maximised ones found as Kabuk starts. Nothing is restored then.
+- **Not for:** windows that float, that go to another workspace, that a saved desktop or the show-desktop corner brings back, or that come with another virtual desktop.
+- **How restoring is noticed:** Windows has no event for it, and the one for every move of every window would wake Kabuk all the time. Only the programs of the windows aside are watched for it.
+- **Alternative:** the new window alone over the maximised one. Not done: the user expects it to fit in beside what is open.
+
 ### D120 · Kabuk installs its updates by itself when told to — Decided (2026-12-30)
 Asked for by the user: updating should not need a visit to a page. `updates.install`, a switch under "Look for updates automatically", **off by default**: off, Kabuk asks as in D118 and downloads nothing. On, it changes D39 for those who turn it on: Kabuk downloads the release's `kabuk-setup.exe` and runs it.
 - **What is run:** only a setup from Kabuk's own repository's releases, over HTTPS, no larger than listed, with the SHA-256 GitHub gives for it; checked again right before it starts and held so that nothing can change it in between. This proves that the file is the one published, not who published it: the setup is not signed.

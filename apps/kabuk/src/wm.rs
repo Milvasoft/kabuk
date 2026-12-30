@@ -91,6 +91,8 @@ mod timer {
     pub const GENIE: usize = 4;
     /// The next step of opening a saved desktop.
     pub const DESKTOP: usize = 5;
+    /// The window in front may tile again (DECISIONS D121).
+    pub const REJOIN: usize = 6;
 }
 
 /// How long a genie Kabuk starts itself (a click on the bar) is on screen before the
@@ -116,6 +118,13 @@ const GENIE_HOLD: Duration = Duration::from_millis(150);
 /// pictures do not change size halfway), and Windows' resized windows paint meanwhile
 /// (DECISIONS D75).
 const WORK_AREA_HOLD: Duration = Duration::from_millis(150);
+/// How long after a window that went aside changed the one in front is looked at: a program
+/// going full screen leaves its maximised size for a moment.
+const REJOIN_DELAY: Duration = Duration::from_millis(150);
+
+/// How close together the windows of a virtual desktop go and come as it changes.
+const DESKTOP_SWITCH: Duration = Duration::from_secs(1);
+
 /// How long after Kabuk minimised or restored a window its event still belongs to the
 /// genie Kabuk started.
 const GENIE_OWN: Duration = Duration::from_secs(1);
@@ -526,6 +535,16 @@ struct Wm {
     held: Option<(u64, state::Rect, state::Rect)>,
     /// A maximised window a move restores: placed though Windows still has it maximised.
     unmaximizing: Option<u64>,
+    /// The windows that gave up their tiles (DECISIONS D121), watched for the user
+    /// restoring them: Windows has no event of its own for that.
+    aside: HashMap<u64, kabuk_win::wmevents::PlaceWatch>,
+    /// The window the user moves or resizes now.
+    sizing: Option<Hwnd>,
+    /// When a window of the layout was last cloaked: windows uncloaked around then come
+    /// with another virtual desktop, none of them opened.
+    cloaked: Option<Instant>,
+    /// Windows the show-desktop corner brings back: none of them opens.
+    desktop_back: std::collections::HashSet<u64>,
     /// The drop-down terminal's window (DECISIONS D62), kept out of the layout, and when
     /// its program was started while its window has not come yet.
     dropdown: Option<u64>,
@@ -587,6 +606,10 @@ fn run(
         snapshot,
         held: None,
         unmaximizing: None,
+        aside: HashMap::new(),
+        sizing: None,
+        cloaked: None,
+        desktop_back: std::collections::HashSet::new(),
         dropdown: None,
         dropdown_wait: None,
         profile_wait: Vec::new(),
@@ -821,6 +844,23 @@ fn spot(p: config::Placement) -> kabuk_layout::Spot {
     }
 }
 
+/// The windows on screen, front first, each with whether it is maximised; `but` left out.
+fn stack(but: Option<Hwnd>) -> Vec<(u64, bool)> {
+    kabuk_win::window::top_level_windows()
+        .into_iter()
+        .filter(|h| Some(*h) != but && h.is_visible() && !h.is_minimized() && !h.is_cloaked())
+        .map(|h| (h.0, h.is_maximized()))
+        .collect()
+}
+
+/// `first` with what `then` places again placed only there, so nothing is moved twice.
+fn instead(mut first: Vec<Effect>, then: Vec<Effect>) -> Vec<Effect> {
+    let again = |id: u64| then.iter().any(|e| matches!(e, Effect::Place(p, _) if *p == id));
+    first.retain(|e| !matches!(e, Effect::Place(id, _) if again(*id)));
+    first.extend(then);
+    first
+}
+
 fn toward(d: Direction) -> Toward {
     match d {
         Direction::Left => Toward::Left,
@@ -860,7 +900,13 @@ impl Wm {
     /// Manages the windows that are already open, top of the z-order first.
     fn manage_existing(&mut self) {
         for hwnd in kabuk_win::window::top_level_windows() {
-            self.consider(hwnd);
+            self.consider(hwnd, false);
+        }
+        // The maximised windows found, and what they cover, take no tile.
+        let stack = stack(None);
+        for m in self.screens.clone() {
+            let effects = self.desk.cover(&m.device, &stack);
+            self.apply(effects);
         }
         if let Some(fg) = kabuk_win::events::foreground() {
             self.desk.focused(fg.0);
@@ -911,6 +957,10 @@ impl Wm {
                     timer::DESKTOP => {
                         self.kill(timer::DESKTOP);
                         self.desktop_step();
+                    }
+                    timer::REJOIN => {
+                        self.kill(timer::REJOIN);
+                        self.rejoin_front();
                     }
                     timer::GENIE => {
                         self.kill(timer::GENIE);
@@ -1537,6 +1587,7 @@ impl Wm {
             .filter(|h| Hwnd(*h).is_minimized())
             .collect();
         if !back.is_empty() {
+            self.desktop_back = back.iter().copied().collect();
             for h in &back {
                 Hwnd(*h).restore_async();
             }
@@ -1713,8 +1764,49 @@ impl Wm {
         tracing::info!("window manager configuration applied");
     }
 
-    /// A window appeared (or came back): manage it if the filter says so.
-    fn consider(&mut self, hwnd: Hwnd) {
+    /// Window `opening` is about to tile on `device`: the maximised window the user sees
+    /// there is restored beside it, and what that one covered takes no room (D121).
+    fn make_room(&mut self, device: &str, opening: Hwnd) {
+        let Some(id) = self.desk.make_room(device, &stack(Some(opening))) else {
+            return;
+        };
+        let h = Hwnd(id);
+        if h.is_maximized() && h.restore_in_place_async() {
+            tracing::info!(hwnd = id, "maximised window restored beside a new one");
+            self.unmaximizing = Some(id);
+        }
+    }
+
+    /// The window in front tiles again when it had gone aside and is not maximised (now).
+    fn rejoin_front(&mut self) {
+        let Some(h) = kabuk_win::events::foreground().map(|h| Hwnd(h.0)) else {
+            return;
+        };
+        let covers = h.is_maximized() || h.is_minimized() || h.is_full_screen();
+        if !self.desk.is_aside(h.0) || self.sizing == Some(h) || covers || !h.is_visible() {
+            return;
+        }
+        tracing::info!(hwnd = h.0, "window tiles again");
+        let effects = self.desk.rejoin(h.0);
+        self.apply(effects);
+    }
+
+    /// Watches the windows aside, and no others.
+    fn watch_aside(&mut self) {
+        let ids = self.desk.aside_windows();
+        self.aside.retain(|id, _| ids.contains(id));
+        for id in ids {
+            if let std::collections::hash_map::Entry::Vacant(e) = self.aside.entry(id) {
+                if let Some(w) = kabuk_win::wmevents::PlaceWatch::start(Hwnd(id)) {
+                    e.insert(w);
+                }
+            }
+        }
+    }
+
+    /// A window appeared (or came back): manage it if the filter says so. `opens`: the
+    /// user sees it come, so the windows on screen make room for it.
+    fn consider(&mut self, hwnd: Hwnd, opens: bool) {
         // Kabuk's own windows are never managed, and never asked anything: reading the
         // title of a window of this process sends it a message, and its thread may be
         // waiting for this one.
@@ -1854,6 +1946,10 @@ impl Wm {
         // Tiling is paused there: a new window keeps its own place (SPEC §2.4).
         let paused = target.is_some_and(|m| self.game.contains(&m.device));
         let floating = floating || paused;
+        let on_screen = target
+            .and_then(|m| self.desk.active_workspace(&m.device))
+            .is_some_and(|n| rule.workspace.is_none_or(|w| w == n));
+        let room = target.filter(|_| opens && on_screen && !floating && !minimised && saved.is_none());
         let dpi = target.map_or(kabuk_layout::desk::BASE_DPI, |m| m.dpi);
         let min = rule.min_width.map(|w| kabuk_layout::Size {
             w: scale_px(i32::try_from(w).unwrap_or(i32::MAX), dpi),
@@ -1909,8 +2005,16 @@ impl Wm {
             self.genie_window(id);
             return;
         }
-        let effects = self.desk.add(new);
+        let maximised = hwnd.is_maximized();
+        if let Some(m) = room.filter(|_| !maximised) {
+            self.make_room(&m.device, hwnd);
+        }
+        let mut effects = self.desk.add(new);
+        if maximised {
+            effects = instead(effects, self.desk.set_aside(id));
+        }
         self.apply(effects);
+        self.unmaximizing = None;
         self.style_window(id);
         self.genie_window(id);
     }
@@ -1956,23 +2060,46 @@ impl Wm {
 
     fn on_event(&mut self, e: WindowEvent) {
         match e {
-            WindowEvent::Shown(h) | WindowEvent::Uncloaked(h) => {
+            WindowEvent::Shown(h) => {
                 if !self.desk.is_parked(h.0) {
-                    self.consider(h);
+                    self.consider(h, true);
+                }
+            }
+            WindowEvent::Uncloaked(h) => {
+                if !self.desk.is_parked(h.0) {
+                    // An app of the Store opening; or all of a virtual desktop's windows.
+                    let another_desktop = self.cloaked.is_some_and(|t| t.elapsed() < DESKTOP_SWITCH);
+                    let front = kabuk_win::events::foreground().is_some_and(|f| f.0 == h.0);
+                    self.consider(h, front && !another_desktop);
+                }
+            }
+            WindowEvent::Placed(h) => {
+                if self.desk.is_aside(h.0) && !h.is_maximized() {
+                    self.schedule(timer::REJOIN, REJOIN_DELAY);
                 }
             }
             WindowEvent::MinimizeEnd(h) => {
                 if self.desk.is_parked(h.0) {
                     tracing::info!(hwnd = h.0, "window restored");
-                    let effects = self.desk.unpark(h.0);
+                    let back = self.desktop_back.remove(&h.0);
+                    let tile = self.desk.parked_tile(h.0).map(str::to_string);
+                    let maximised = h.is_maximized();
+                    if let Some(device) = tile.filter(|_| !back && !maximised) {
+                        self.make_room(&device, h);
+                    }
+                    let mut effects = self.desk.unpark(h.0);
+                    if maximised {
+                        effects = instead(effects, self.desk.set_aside(h.0));
+                    }
                     // No genie starts here: one Kabuk started plays on its own, and a window
                     // Windows brought back itself (Alt+Tab, another program) shows at once,
                     // so a genie over the real desktop would pour out over it (D82).
                     self.own_genie_for(h, false);
                     self.pending_genie = None;
                     self.apply(effects);
+                    self.unmaximizing = None;
                 } else {
-                    self.consider(h);
+                    self.consider(h, true);
                 }
             }
             // Known windows change titles all the time; only one not taken on is asked again,
@@ -1983,7 +2110,7 @@ impl Wm {
                 let under_game =
                     !self.covered.is_empty() && h.monitor_handle().is_some_and(|m| self.covered.contains(&m));
                 if !under_game && !self.desk.contains(h.0) && h.is_visible() {
-                    self.consider(h);
+                    self.consider(h, true);
                 }
             }
             WindowEvent::Hidden(h) => {
@@ -1995,6 +2122,7 @@ impl Wm {
             WindowEvent::Cloaked(h) => {
                 // Cloaked windows (another virtual desktop) still count as visible.
                 if self.desk.visible_windows().contains(&h.0) && h.is_cloaked() {
+                    self.cloaked = Some(Instant::now());
                     self.forget(h, "cloaked");
                 }
             }
@@ -2033,9 +2161,16 @@ impl Wm {
                     self.desk.focused(h.0);
                     self.update_border();
                     self.publish();
+                    if self.desk.is_aside(h.0) {
+                        self.schedule(timer::REJOIN, REJOIN_DELAY);
+                    }
                 }
             }
             WindowEvent::MoveSizeEnd(h) => {
+                self.sizing = None;
+                if self.desk.is_aside(h.0) && h.is_maximized() {
+                    return;
+                }
                 if let Some(now) = h.frame_rect().map(rect_of) {
                     let was_floating = self.desk.is_floating(h.0);
                     let effects = self.desk.moved(h.0, now);
@@ -2049,6 +2184,7 @@ impl Wm {
             WindowEvent::MoveSizeStart(h) => {
                 // The user holds it now: a pending placement check would fight the drag.
                 self.checks.retain(|(w, _, _)| *w != h.0);
+                self.sizing = Some(h);
             }
         }
     }
@@ -2121,6 +2257,7 @@ impl Wm {
         if placed {
             self.schedule(timer::CHECK, CHECK_DELAY);
         }
+        self.watch_aside();
         self.publish();
     }
 

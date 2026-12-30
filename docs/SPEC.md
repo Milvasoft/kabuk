@@ -74,6 +74,7 @@ Target platform: Windows 11.
 - Workspaces span every monitor (DECISIONS D48): workspace N is one workspace with each monitor's own windows on it, and switching (shortcut, bar, overview, launcher) takes every monitor there together. Default 1-9, the first 4 are shown; occupied ones (a window on any monitor) and the active one are always visible.
 - Layouts: **dwindle** (default, grows by splitting in two as in Hyprland) and **master** (one main window, a stack beside it). Chosen per workspace.
 - The window gap is adjustable (0-32 px, starting from the look's default).
+- A new window shares the room with the windows on screen only: a maximised one in front is restored beside it, and those it covered take no room until they come to the front (DECISIONS D121).
 - Direction of a new window: right, below, or floating.
 - **Floating windows:**
   - Any window becomes floating with a single shortcut or by dragging it by its title ("Drag to float" setting).

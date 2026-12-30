@@ -12,8 +12,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
     PostMessageW, SetForegroundWindow, SetWindowPos, ShowWindowAsync, GA_ROOT, GWL_EXSTYLE, GWL_STYLE, GW_OWNER,
     HWND_MESSAGE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE,
-    SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNA, WINDOW_LONG_PTR_INDEX, WM_CLOSE, WS_CAPTION, WS_CHILD,
-    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP, WS_THICKFRAME,
+    SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNA, SW_SHOWNOACTIVATE, WINDOW_LONG_PTR_INDEX, WM_CLOSE, WS_CAPTION,
+    WS_CHILD, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP, WS_THICKFRAME,
 };
 
 /// The settings app's window class (`webview`) for Kabuk instance `instance`, known
@@ -724,6 +724,13 @@ impl Hwnd {
         // SAFETY: a plain request with a window handle; `true` restores a minimised one.
         unsafe { SwitchToThisWindow(self.raw(), true) };
         true
+    }
+
+    /// Asks a maximised window to return to its normal size without bringing it to the
+    /// front. Never blocks.
+    pub fn restore_in_place_async(self) -> bool {
+        // SAFETY: as for `show_async`.
+        unsafe { ShowWindowAsync(self.raw(), SW_SHOWNOACTIVATE) }.as_bool()
     }
 
     /// Asks the window to hide. Never blocks. Callers record the window in the state
