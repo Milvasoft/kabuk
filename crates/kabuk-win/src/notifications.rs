@@ -7,7 +7,6 @@
 //! count then. Idle, both threads sleep.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
@@ -15,11 +14,10 @@ use windows::UI::Notifications::Management::{UserNotificationListener, UserNotif
 use windows::UI::Notifications::NotificationKinds;
 
 use crate::msgloop::{self, Msg};
+use crate::sync::NamedEvent;
 use crate::watch::DirWatch;
 use crate::window::Hwnd;
 
-/// How long the watcher sleeps before it looks whether it should stop.
-const STOP_CHECK: Duration = Duration::from_secs(1);
 /// Writes to the database come in bursts: one change is told after this quiet time, and
 /// never more often than [`MIN_GAP`].
 const SETTLE: Duration = Duration::from_millis(300);
@@ -183,7 +181,9 @@ pub fn database_folder() -> Option<PathBuf> {
 /// changed. Stops when dropped.
 pub struct Counter {
     ask: Option<mpsc::Sender<()>>,
-    stop: Arc<AtomicBool>,
+    /// Wakes the watcher at once to stop: it looked only every second, which kept a
+    /// closing shell waiting (found by the user: the setup found the old shell leaving).
+    stop: Arc<NamedEvent>,
     threads: Vec<std::thread::JoinHandle<()>>,
 }
 
@@ -208,7 +208,7 @@ impl Counter {
                     );
                 }
             })?;
-        let stop = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(NamedEvent::unnamed()?);
         let mut threads = vec![counting];
         match database_folder().map(|d| DirWatch::new(&d)) {
             Some(Ok(watch)) => {
@@ -236,20 +236,19 @@ impl Counter {
     }
 }
 
-fn watch_changes(watch: &DirWatch, stop: &AtomicBool, window: Hwnd, changed: u32) {
-    use crate::handle::Waitable;
+fn watch_changes(watch: &DirWatch, stop: &NamedEvent, window: Hwnd, changed: u32) {
+    use crate::handle::{wait_any, Waitable};
     let mut last: Option<Instant> = None;
-    while !stop.load(Ordering::Relaxed) {
-        if !watch.wait_handle().wait(Some(STOP_CHECK)) {
-            continue;
-        }
+    while wait_any(&[watch.wait_handle(), stop.wait_handle()], None) == Some(0) {
         // Let the burst of writes finish, then tell once.
         let _ = watch.rearm();
         while watch.wait_handle().wait(Some(SETTLE)) {
             let _ = watch.rearm();
         }
         if let Some(t) = last {
-            std::thread::sleep(MIN_GAP.saturating_sub(t.elapsed()));
+            if stop.wait_handle().wait(Some(MIN_GAP.saturating_sub(t.elapsed()))) {
+                break;
+            }
         }
         last = Some(Instant::now());
         let _ = msgloop::post_message(
@@ -266,7 +265,7 @@ fn watch_changes(watch: &DirWatch, stop: &AtomicBool, window: Hwnd, changed: u32
 impl Drop for Counter {
     fn drop(&mut self) {
         drop(self.ask.take());
-        self.stop.store(true, Ordering::Relaxed);
+        let _ = self.stop.set();
         for t in self.threads.drain(..) {
             let _ = t.join();
         }
@@ -325,7 +324,7 @@ mod tests {
         })
         .unwrap();
         let watch = DirWatch::new(dir.path()).unwrap();
-        let stop = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(NamedEvent::unnamed().unwrap());
         let stopping = stop.clone();
         let hwnd = w.hwnd();
         let t = std::thread::spawn(move || watch_changes(&watch, &stopping, hwnd, CHANGED));
@@ -335,10 +334,11 @@ mod tests {
         }
         assert_eq!(run_until(&[], Some(Duration::from_secs(5))), Wake::Quit(0));
         assert_eq!(seen.get(), 1);
-        stop.store(true, Ordering::Relaxed);
+        stop.set().unwrap();
         let started = Instant::now();
         t.join().unwrap();
-        assert!(started.elapsed() <= STOP_CHECK + SETTLE * 2, "the watch did not stop");
+        // At once: a closing shell waits for it.
+        assert!(started.elapsed() < SETTLE, "the watch did not stop at once");
     }
 
     #[test]

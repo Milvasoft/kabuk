@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
-use windows::Win32::System::Threading::{WaitForSingleObject, INFINITE};
+use windows::Win32::System::Threading::{WaitForMultipleObjects, WaitForSingleObject, INFINITE};
 
 /// A kernel handle closed on drop with the call that matches how it was opened.
 #[derive(Debug)]
@@ -65,6 +65,16 @@ impl Drop for OwnedHandle {
             }
         }
     }
+}
+
+/// Waits until one of `handles` is signalled (`None` waits forever) and returns its
+/// index; `None` when the time ran out or the wait failed.
+pub fn wait_any(handles: &[&OwnedHandle], timeout: Option<Duration>) -> Option<usize> {
+    let raw: Vec<HANDLE> = handles.iter().map(|h| h.0).collect();
+    // SAFETY: every handle is valid for the lifetime of its `OwnedHandle`, borrowed here.
+    let r = unsafe { WaitForMultipleObjects(&raw, false, timeout_ms(timeout)) };
+    let i = r.0.checked_sub(WAIT_OBJECT_0.0)? as usize;
+    (i < raw.len()).then_some(i)
 }
 
 /// Something a message loop can wait on.

@@ -42,6 +42,15 @@ impl NamedEvent {
         })
     }
 
+    /// An event of this process alone (no name), unsignalled; for telling a thread to stop.
+    pub fn unnamed() -> std::io::Result<NamedEvent> {
+        // SAFETY: plain call without a name; manual reset, initially clear.
+        let handle = unsafe { CreateEventW(None, true, false, None) }.map_err(io_error)?;
+        Ok(NamedEvent {
+            handle: OwnedHandle::new(handle),
+        })
+    }
+
     pub fn set(&self) -> std::io::Result<()> {
         // SAFETY: the handle is a valid event handle owned by `self`.
         unsafe { SetEvent(self.handle.raw()) }.map_err(io_error)
