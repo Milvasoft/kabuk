@@ -250,6 +250,7 @@ impl Bridge {
             }
             "preview-saver" => self.preview_saver(),
             "quit" => self.quit(),
+            "close" => self.close(),
             "update-check" => self.check_update(),
             "open-config" => self.open_config(),
             "gallery-previews" => {
@@ -835,6 +836,15 @@ impl Bridge {
         kabuk_core::ipc::Response::read(&line).ok()?.result
     }
 
+    /// Closes the settings window, once this answer is on its way (the introduction's end;
+    /// DECISIONS D116).
+    pub fn close(&self) -> Value {
+        for w in kabuk_win::window::windows_of_class(&kabuk_win::window::settings_class(self.instance.id())) {
+            w.close_async();
+        }
+        json!({ "op": "closing" })
+    }
+
     /// Quits Kabuk (asked for by the user): its shell and watchdog stop and everything it
     /// changed comes back, as `kabuk --restore` does; the page then shows it not running.
     pub fn quit(&self) -> Value {
@@ -1296,6 +1306,15 @@ mod tests {
             b.handle(&m.to_string()).unwrap();
             assert!(started.elapsed() < INFO_TIMEOUT, "{m} took {:?}", started.elapsed());
         }
+    }
+
+    /// PLAN M26: the introduction ends by closing its window; with none open nothing happens.
+    #[test]
+    fn the_page_can_close_its_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let b = bridge(&dir, Some("schema = 1\n"));
+        assert_eq!(reply(&b, json!({"op": "close"})), json!({"op": "closing"}));
+        assert_eq!(std::fs::read_to_string(&b.config_file).unwrap(), "schema = 1\n");
     }
 
     #[test]

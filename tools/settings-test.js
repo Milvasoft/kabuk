@@ -6,7 +6,8 @@
 //   node tools/settings-test.js [--shots <dir>]
 //
 // Needs `cargo build -p kabuk-settings --example bridge_stdio` first (tools/check.ps1
-// does it). With --shots every page is also saved as <dir>/<page>.png.
+// does it). With --shots every page is also saved as <dir>/<page>.png. KABUK_TEST_BROWSER=chrome
+// takes the Chrome that is installed instead of Playwright's own.
 //
 // Checked: all 15 pages render without script errors; every choice, switch and chip on
 // every page writes a value the bridge accepts; the main settings land in the file as
@@ -109,7 +110,7 @@ async function main() {
   bridge.stdin.write('{"op":"info"}\n');
   await first;
 
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ channel: process.env.KABUK_TEST_BROWSER });
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 740 } });
   const page = await ctx.newPage();
   const errors = [];
@@ -144,7 +145,15 @@ async function main() {
   const ops = []; // every op the page sent, in order
   await page.exposeFunction("__toRust", (text) => {
     sent++;
-    ops.push(JSON.parse(text).op);
+    const m = JSON.parse(text);
+    ops.push(m.op);
+    // Not asked of Rust: its hook would take the keys of whoever types on this PC meanwhile
+    // and record them. The hook has its own test; chords come from this test (`fromRust`).
+    if (m.op === "capture-keys") {
+      answered++;
+      pending.push(page.evaluate((t) => window.__fromRust(t), JSON.stringify({ op: "capturing", on: !!m.on })));
+      return;
+    }
     bridge.stdin.write(text.replace(/\n/g, " ") + "\n");
   });
   await page.addInitScript(() => {
@@ -1035,6 +1044,63 @@ async function main() {
       await audit("oled, a custom delay");
     }
     await cdp.detach();
+  }
+
+  // PLAN M26: the introduction, opened from the About page and as the shell opens it.
+  {
+    await restart();
+    await go("about");
+    await page.click("[data-welcome]"); await settled();
+    const at = () => page.$eval(".wel", (el) => el.dataset.step);
+    const next = async () => { await page.click(".wel-next"); await settled(); };
+    const shot = async () => { if (shots) { await page.waitForTimeout(900); await page.screenshot({ path: path.join(shots, `welcome-${await at()}.png`) }); } };
+    const seen = [];
+    const drawn = async () => {
+      const step = await at();
+      seen.push(step);
+      const said = await page.$eval(".wel", (el) => el.innerText);
+      check(!/\bwel-|undefined/.test(said), `introduction, ${step}: every word there`);
+      await shot();
+    };
+    await drawn();
+    await next(); await drawn();
+    await page.click(`[data-wel-set="appearance.look"][data-val='"konsol"']`); await settled();
+    await page.click(`[data-wel-set="appearance.mode"][data-val='"light"']`); await settled();
+    await page.click(`[data-wel-set="appearance.accent"][data-val='"#7fe0b5"']`); await settled();
+    check(await until(() => /look = "konsol"/.test(toml()) && /mode = "light"/.test(toml()) && /accent = "#7fe0b5"/.test(toml())), `introduction: look, mode and accent written (${toml().match(/\[appearance\][^[]*/)?.[0].replace(/\n+/g, " ")})`);
+    // Pressed while the look just chosen still opens, over the page: the click counts.
+    const swatch = await page.locator(`[data-wel-set="appearance.accent"][data-val='"#fbc419"']`).boundingBox();
+    await page.mouse.move(swatch.x + swatch.width / 2, swatch.y + swatch.height / 2);
+    await page.mouse.down();
+    await page.evaluate(() => window.chrome.webview.postMessage('{"op":"load"}')); await settled();
+    const before = ops.filter((o) => o === "set").length;
+    await page.mouse.up(); await settled();
+    const kept = await until(() => /accent = "#fbc419"/.test(toml()));
+    const given = ops.filter((o) => o === "set").length - before;
+    check(kept && given === 1, `introduction: a click while a look opens counts, once (${given})`);
+    check((await page.locator(`.wel-look.on`).getAttribute("data-code")) === "e", "introduction: the chosen look marked in place");
+    await next(); await drawn();
+    await page.click(`[data-wel-set="windows.default_layout"][data-val='"floating"']`); await settled();
+    check(await until(() => /default_layout = "floating"/.test(toml())), "introduction: windows free");
+    await next(); await drawn();
+    await page.click(`[data-wel-set="bar.position"][data-val='"left"']`); await settled();
+    await page.click(`[data-wel-set="bar.autohide"]`); await settled();
+    check(await until(() => /position = "left"/.test(toml()) && /autohide = true/.test(toml())), "introduction: the bar at the left, hiding");
+    check(await until(async () => (await page.$eval(".wel-screen", (el) => el.dataset.edge + el.dataset.hides)) === "lefttrue"), "introduction: the small desktop follows");
+    await next(); await drawn();
+    check(ops.at(-1) === "capture-keys", "introduction: the keys are held while they are tried");
+    const keys = await page.locator("[data-wel-try]").count();
+    await page.evaluate(() => window.__fromRust(JSON.stringify({ op: "chord", chord: "Win+R" })));
+    await page.click(`[data-wel-try="overview"]`); await settled();
+    check(keys === 4 && (await page.locator(".wel-key.done").count()) === 2, `introduction: a shortcut pressed and one clicked are tried (${keys})`);
+    await next(); await drawn();
+    check(seen.join() === "hello,look,windows,bar,keys,done", `introduction: its steps in order (${seen})`);
+    await page.click("[data-wel-finish]"); await settled();
+    check((await page.locator(`[data-page="about"].on`).count()) === 1 && !ops.includes("close"), "introduction: asked for from About, it ends there");
+    await page.goto(`${ORIGIN}index.html?again#welcome`); await page.waitForSelector(".wel"); await settled();
+    await page.click("[data-wel-skip]"); await settled();
+    check(ops.at(-1) === "close", "introduction: skipped on the first start, the window closes");
+    await page.goto(`${ORIGIN}index.html`); await page.waitForSelector(".set-nav"); await restart();
   }
 
   // The language switches the words.

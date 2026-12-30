@@ -28,12 +28,15 @@ mod plugins_page;
 mod resources;
 
 /// The page's own files; the fonts are added from the renderer's list.
-const PAGE_FILES: [&str; 9] = [
+const PAGE_FILES: [&str; 12] = [
     "index.html",
     "design.css",
     "app.css",
+    "motion.css",
+    "welcome.css",
     "fonts.css",
     "design-art.js",
+    "welcome.js",
     "settings.js",
     "sprite.svg",
     "mark-dark.svg",

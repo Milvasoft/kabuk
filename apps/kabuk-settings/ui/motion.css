@@ -1,0 +1,73 @@
+/* How the settings window moves (PLAN M26, DECISIONS D116). Full motion only; "Reduced"
+   keeps the fades, and "Off" or Windows' animation effects off leave everything still.
+   settings.js sets --i (a part's place in its page), --late (how long ago the page came, for
+   a page drawn again meanwhile) and plays what goes from one drawing to the next. */
+:root {
+  --spring: cubic-bezier(.34, 1.56, .64, 1);
+  --glide: cubic-bezier(.16, 1, .3, 1);
+}
+
+/* A slow light in the accent colour behind the whole window (asked for by a user: the
+   settings were plain black). It is outside #app, so no drawing of a page starts it over,
+   and fainter behind the settings than behind the introduction, where there is less to
+   read. */
+.glow { position: fixed; inset: 0; overflow: hidden; pointer-events: none; background: var(--win-bg); --light: 18%; }
+:root:has(.wel-page) .glow { --light: 22%; }
+.glow i { position: absolute; width: 76vmax; height: 76vmax; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--accent-s) var(--light), transparent), transparent); right: -24vmax; top: -34vmax; }
+.glow i + i { right: auto; top: auto; left: -36vmax; bottom: -46vmax; opacity: .7; }
+:root:has(.screen[data-motion="full"]) .glow i { animation: glow-drift 18s ease-in-out infinite alternate; }
+:root:has(.screen[data-motion="full"]) .glow i + i { animation-duration: 24s; animation-direction: alternate-reverse; }
+@keyframes glow-drift { to { transform: translate(-9vmax, 8vmax) scale(1.14); } }
+[data-mode="light"] { --lift: 14%; }
+/* The quiet text is lifted towards the text's colour, so it reads as well over the light as
+   it did on the plain ground (4.5:1 at the light's middle, every look and mode). */
+.set-win, .wel { --dim: color-mix(in srgb, var(--fg-s) var(--lift, 28%), var(--quiet)); }
+:root:has(.screen[data-mode="light"]) .glow { --light: 8%; }
+#app { position: relative; }
+#app > .screen.settings-screen, .set-win { background: transparent; }
+
+@keyframes part-in { from { opacity: 0; transform: translateY(18px); } }
+@keyframes part-fade { from { opacity: 0; } }
+@keyframes picked { 0% { transform: scale(.94); } 55% { transform: scale(1.03); } }
+@keyframes marked { from { outline-color: transparent; outline-offset: 14px; } }
+
+/* A page's parts come in one after another. */
+.screen[data-motion="full"] .set-main.enter .part {
+  animation: part-in .46s var(--glide) backwards;
+  animation-delay: calc(var(--i, 0) * 38ms - var(--late, 0ms));
+}
+.screen[data-motion="reduced"] .set-main.enter .part { animation: part-fade .2s ease-out backwards; animation-delay: calc(0ms - var(--late, 0ms)); }
+
+/* Buttons give way under the mouse; cards rise to it. */
+.screen[data-motion="full"] :is(.set-btn, .chip, .seg button, .swatch, .theme-card, .saver, .set-nav, .set-found button, .rule-win) {
+  transition: transform .22s var(--spring), border-color .18s, box-shadow .22s, background-color .18s, color .18s;
+}
+.screen[data-motion="full"] :is(.theme-card, .saver):hover { transform: translateY(-4px); box-shadow: 0 10px 22px rgb(0 0 0 / .28); }
+.screen[data-motion="full"] :is(.theme-card, .saver).on:hover { box-shadow: 0 0 0 1px var(--accent-s), 0 10px 22px rgb(0 0 0 / .28); }
+.screen[data-motion="full"] .swatch:hover { transform: scale(1.14); }
+.screen[data-motion="full"] .set-btn:hover:not(:disabled) { transform: translateY(-1px); }
+.screen[data-motion="full"] .set-nav:not(.on):hover { transform: translateX(3px); }
+.screen[data-motion="full"] :is(.set-btn, .chip, .seg button, .swatch, .theme-card, .saver, .set-nav, .set-found button, .rule-win):active:not(:disabled) { transform: scale(.955); transition-duration: .08s; }
+
+/* What was just chosen answers with a small bounce. */
+.screen[data-motion="full"] .just-picked { animation: picked .38s var(--glide); }
+/* Where a search led draws the eye. */
+.screen[data-motion="full"] .set-main .found { animation: marked .5s var(--glide); }
+.screen[data-motion="full"] :is(.set-side, .seg) { position: relative; }
+
+/* The marker of the menu and of a row of choices glides from the old place to the new one:
+   a copy of its look (settings.js) under the words. */
+.gliding { position: relative; isolation: isolate; }
+.glider { position: absolute; left: 0; top: 0; z-index: -1; pointer-events: none; box-sizing: border-box; }
+.under-glider { background-color: transparent !important; background-image: none !important; box-shadow: none !important; border-color: transparent !important; }
+
+/* Another look, mode or accent opens from where it was chosen. */
+::view-transition-old(root) { animation: none; }
+::view-transition-new(root) { animation: look-opens .62s var(--glide); mix-blend-mode: normal; }
+@keyframes look-opens { from { clip-path: circle(0 at var(--from-x, 50%) var(--from-y, 50%)); } to { clip-path: circle(150vmax at var(--from-x, 50%) var(--from-y, 50%)); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .glow i, .set-main.enter .part, .just-picked, .set-main .found { animation: none !important; }
+  .screen :is(.set-btn, .chip, .seg button, .swatch, .theme-card, .saver, .set-nav, .set-found button, .rule-win) { transition: none !important; transform: none !important; }
+  ::view-transition-new(root) { animation: none; }
+}

@@ -1,0 +1,175 @@
+/* The introduction (welcome.js; PLAN M26, DECISIONS D116), in the look's own colours. */
+#app > .screen.wel-page { position: relative; width: 100%; height: 100%; overflow: hidden; color: var(--fg-s); }
+.wel { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(420px, 1fr) minmax(0, 1.1fr); }
+
+/* ---- the words and the choices ---- */
+.wel-side { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; padding: 44px 20px 34px 52px; min-height: 0; }
+.wel-body { align-self: center; max-height: 100%; overflow-y: auto; padding: 6px; margin: -6px; display: grid; gap: 14px; align-content: start; scrollbar-width: thin; scrollbar-color: var(--faint) transparent; }
+.wel-t { margin: 0; font-size: 34px; line-height: 1.15; font-weight: 650; letter-spacing: -.01em; outline: none; }
+.wel-d { margin: 0 0 8px; color: var(--dim); font-size: 15.5px; line-height: 1.55; max-width: 46ch; }
+.wel-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 22px; }
+.wel-dots { display: flex; gap: 7px; align-items: center; }
+.wel-dots i { width: 7px; height: 7px; border-radius: 4px; background: var(--faint); }
+.wel-dots i.past { background: var(--dim); }
+.wel-dots i.on { width: 24px; background: var(--accent-fill); }
+.wel-go { display: flex; gap: 10px; }
+
+.wel-looks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.wel-looks .theme-card { padding: 6px; gap: 5px; }
+.wel-looks .theme-card .tp { height: 48px; }
+.wel-looks .theme-card .tn { font-size: 12.5px; }
+.wel-line { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-top: 4px; }
+.wel-line .swatches { gap: 7px; }
+.wel-line .swatch { width: 24px; height: 24px; }
+
+.wel-picks { display: grid; gap: 10px; }
+.wel-picks.two { grid-template-columns: 1fr 1fr; }
+.wel-pick, .wel-key { font: inherit; color: var(--fg-s); text-align: left; background: var(--surf); border: 1px solid var(--line-s); border-radius: 14px; padding: 13px 16px; cursor: pointer; display: grid; grid-template-columns: auto 1fr auto; gap: 16px; align-items: center; }
+.wel-pick:hover, .wel-key:hover { border-color: var(--dim); }
+.wel-pick.on { border-color: var(--accent-s); box-shadow: 0 0 0 1px var(--accent-s); }
+.wel-pick:focus-visible, .wel-key:focus-visible { outline: 2px solid var(--accent-s); outline-offset: 2px; }
+.wel-pick b { display: block; font-weight: 600; font-size: 15px; }
+.wel-pick .h { color: var(--dim); font-size: 13px; }
+.wel-tick { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-fill); color: var(--on-accent); opacity: 0; transform: scale(.3); }
+.wel-tick svg { width: 13px; height: 13px; stroke-width: 3; }
+.wel-pick.on .wel-tick, .wel-key.done .wel-tick { opacity: 1; transform: none; }
+.wel-row { border: 0; padding: 12px 4px 0; }
+
+/* Small drawings of a choice. */
+.wel-pic { position: relative; width: 62px; height: 40px; border-radius: 7px; background: var(--desk); border: 1px solid var(--line-s); display: block; overflow: hidden; }
+.wel-pic i { position: absolute; border-radius: 3px; background: var(--surf-sel); border: 1px solid var(--dim); box-sizing: border-box; }
+.wel-pic.tiled i:nth-child(1) { left: 4px; top: 4px; width: 26px; height: 30px; background: var(--accent-fill); border-color: transparent; }
+.wel-pic.tiled i:nth-child(2) { left: 32px; top: 4px; width: 24px; height: 14px; }
+.wel-pic.tiled i:nth-child(3) { left: 32px; top: 20px; width: 24px; height: 14px; }
+.wel-pic.free i:nth-child(1) { left: 6px; top: 5px; width: 32px; height: 21px; }
+.wel-pic.free i:nth-child(2) { left: 22px; top: 13px; width: 32px; height: 21px; background: var(--accent-fill); border-color: transparent; }
+.wel-pic.edge i { background: var(--accent-fill); border: 0; }
+.wel-pic[data-edge="top"] i { left: 4px; right: 4px; top: 4px; height: 6px; }
+.wel-pic[data-edge="bottom"] i { left: 4px; right: 4px; bottom: 4px; height: 6px; }
+.wel-pic[data-edge="left"] i { left: 4px; top: 4px; bottom: 4px; width: 6px; }
+.wel-pic[data-edge="right"] i { right: 4px; top: 4px; bottom: 4px; width: 6px; }
+
+.wel-keys { display: grid; gap: 9px; }
+.wel-key { grid-template-columns: 136px 1fr auto; }
+.wel-kt { font-size: 14.5px; }
+.wel-caps { display: inline-flex; gap: 5px; flex-wrap: wrap; }
+.wel-caps kbd { font-family: var(--num); font-size: 12.5px; padding: 4px 9px; border-radius: 7px; background: var(--surf-sel); border: 1px solid var(--line-s); border-bottom-width: 3px; }
+.wel-key.done { border-color: color-mix(in srgb, var(--accent-s) 55%, var(--line-s)); }
+.wel-notes { display: grid; gap: 14px; }
+.wel-note { display: grid; grid-template-columns: 190px 1fr; gap: 16px; align-items: center; font-size: 14px; line-height: 1.45; color: var(--dim); }
+
+/* ---- the small desktop ---- */
+.wel-stage { position: relative; display: grid; place-items: center; padding: 40px 48px 40px 26px; min-width: 0; }
+.wel-screen { --b: 26px; --g: 10px; position: relative; width: 100%; max-width: 660px; aspect-ratio: 16 / 10; border-radius: 16px; overflow: hidden; background: radial-gradient(120% 90% at 12% 0%, color-mix(in srgb, var(--accent-s) 62%, var(--desk)), transparent 70%), radial-gradient(110% 100% at 100% 100%, color-mix(in srgb, var(--accent-s) 34%, #5b6cff 22%), transparent 68%), color-mix(in srgb, var(--accent-s) 16%, var(--desk)); border: 1px solid var(--win-line, var(--line-s)); box-shadow: 0 30px 70px rgb(0 0 0 / .42), 0 0 0 6px color-mix(in srgb, var(--fg-s) 6%, transparent); }
+.wd-space { --l: 0px; --t: 0px; --r: 0px; --d: 0px; position: absolute; left: calc(var(--g) + var(--l)); top: calc(var(--g) + var(--t)); right: calc(var(--g) + var(--r)); bottom: calc(var(--g) + var(--d)); }
+.wel-screen[data-edge="top"] .wd-space { --t: calc(var(--b) + var(--g)); }
+.wel-screen[data-edge="bottom"] .wd-space { --d: calc(var(--b) + var(--g)); }
+.wel-screen[data-edge="left"] .wd-space { --l: calc(var(--b) + var(--g)); }
+.wel-screen[data-edge="right"] .wd-space { --r: calc(var(--b) + var(--g)); }
+.wel-screen[data-hides="true"] .wd-space { --l: 0px; --t: 0px; --r: 0px; --d: 0px; }
+.wd-space.other { transform: translateX(108%); }
+
+.wd-win { position: absolute; box-sizing: border-box; border-radius: 9px; background: color-mix(in srgb, var(--fg-s) 7%, var(--win-bg)); border: 1px solid var(--win-line, var(--line-s)); padding: 9px 11px; overflow: hidden; box-shadow: 0 8px 22px rgb(0 0 0 / .4); left: 0; top: 0; width: 100%; height: 100%; }
+.wd-win b { display: block; width: 34%; height: 6px; border-radius: 3px; background: var(--accent-fill); margin-bottom: 11px; }
+.wd-win i { display: block; height: 5px; border-radius: 3px; background: var(--faint); margin-top: 7px; width: 82%; }
+.wd-win i:nth-of-type(2) { width: 64%; } .wd-win i:nth-of-type(3) { width: 73%; }
+.w4 { width: calc(58% - var(--g) / 2); } .w5 { left: calc(58% + var(--g) / 2); width: calc(42% - var(--g) / 2); }
+
+/* Side by side: each new window halves the space of the last. */
+[data-layout="tiled"][data-count="2"] .w1, [data-layout="tiled"][data-count="3"] .w1 { width: calc(50% - var(--g) / 2); }
+[data-layout="tiled"] .w2 { left: calc(50% + var(--g) / 2); width: calc(50% - var(--g) / 2); }
+[data-layout="tiled"][data-count="3"] .w2 { height: calc(50% - var(--g) / 2); }
+[data-layout="tiled"] .w3 { left: calc(50% + var(--g) / 2); top: calc(50% + var(--g) / 2); width: calc(50% - var(--g) / 2); height: calc(50% - var(--g) / 2); }
+/* Free: they lie over each other. */
+[data-layout="free"] .w1 { left: 4%; top: 7%; width: 58%; height: 60%; }
+[data-layout="free"] .w2 { left: 34%; top: 24%; width: 54%; height: 56%; }
+[data-layout="free"] .w3 { left: 16%; top: 42%; width: 46%; height: 50%; }
+[data-count="1"] :is(.w2, .w3), [data-count="2"] .w3 { opacity: 0; transform: scale(.8); }
+
+.wd-bar { --inset: 9px; position: absolute; box-sizing: border-box; background: color-mix(in srgb, var(--fg-s) 7%, var(--win-bg)); border: 1px solid var(--win-line, var(--line-s)); border-radius: 9px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; left: var(--inset); right: var(--inset); top: var(--inset); height: var(--b); }
+.wel-screen[data-edge="bottom"] .wd-bar { top: calc(100% - var(--b) - var(--inset)); }
+.wel-screen:is([data-edge="left"], [data-edge="right"]) .wd-bar { flex-direction: column; padding: 10px 0; width: var(--b); height: auto; bottom: var(--inset); right: auto; }
+.wel-screen[data-edge="right"] .wd-bar { left: calc(100% - var(--b) - var(--inset)); }
+.wel-screen[data-hides="true"][data-edge="top"] .wd-bar { transform: translateY(-140%); }
+.wel-screen[data-hides="true"][data-edge="bottom"] .wd-bar { transform: translateY(140%); }
+.wel-screen[data-hides="true"][data-edge="left"] .wd-bar { transform: translateX(-140%); }
+.wel-screen[data-hides="true"][data-edge="right"] .wd-bar { transform: translateX(140%); }
+.wd-bar span { display: flex; gap: 5px; align-items: center; }
+.wel-screen:is([data-edge="left"], [data-edge="right"]) .wd-bar span { flex-direction: column; }
+.wd-ws i { width: 7px; height: 7px; border-radius: 4px; background: var(--faint); }
+.wd-ws i:first-child { background: var(--accent-fill); }
+.wd-apps i { width: 12px; height: 12px; border-radius: 4px; background: color-mix(in srgb, var(--fg-s) 30%, var(--surf)); }
+.wd-apps i:first-child { background: var(--accent-fill); }
+.wd-clock { width: 26px; height: 6px; border-radius: 3px; background: var(--dim); }
+.wel-screen:is([data-edge="left"], [data-edge="right"]) .wd-clock { width: 6px; height: 22px; }
+
+.wd-launch { position: absolute; left: 24%; right: 24%; top: 24%; padding: 12px; border-radius: 12px; background: var(--surf); border: 1px solid var(--accent-s); box-shadow: 0 18px 44px rgb(0 0 0 / .45); display: grid; gap: 8px; opacity: 0; transform: translateY(14px) scale(.92); }
+.wd-launch span { height: 9px; width: 55%; border-radius: 4px; background: var(--fg-s); }
+.wd-launch i { height: 16px; border-radius: 6px; background: var(--surf-sel); }
+.wd-launch i:first-of-type { background: var(--accent-fill); opacity: .85; }
+
+/* What each shortcut does. */
+[data-does="launcher"] .wd-launch { opacity: 1; transform: none; }
+[data-does="workspace"] .wd-space:not(.other) { transform: translateX(-108%); }
+[data-does="workspace"] .wd-space.other { transform: none; }
+[data-does="workspace"] .wd-ws i:first-child { background: var(--faint); }
+[data-does="workspace"] .wd-ws i:nth-child(2) { background: var(--accent-fill); }
+[data-does="overview"] .wd-space:not(.other) { transform: translateX(-25%) scale(.46); }
+[data-does="overview"] .wd-space.other { transform: translateX(25%) scale(.46); }
+[data-does="float"] .w1 { left: 14%; top: 18%; width: 58%; height: 60%; z-index: 2; border-color: var(--accent-s); box-shadow: 0 20px 44px rgb(0 0 0 / .5); }
+
+/* The first and last steps show the mark in front of the desktop. */
+.wel-mark { position: absolute; width: min(46%, 270px); opacity: 0; pointer-events: none; }
+.wel-mark .rib { fill: var(--fg-s); stroke: var(--fg-s); stroke-width: 1.6; stroke-linejoin: round; transform-origin: 60px 84px; }
+.wel-mark .mid { fill: #ff7a3d; stroke: #ff7a3d; }
+.wel-mark .foot { fill: var(--dim); }
+.wel:is([data-step="hello"], [data-step="done"]) .wel-mark { opacity: 1; }
+.wel:is([data-step="hello"], [data-step="done"]) .wel-screen { filter: blur(7px) brightness(.62); transform: scale(.95); }
+.screen[data-mode="light"] .wel:is([data-step="hello"], [data-step="done"]) .wel-screen { filter: blur(7px) brightness(1.02) opacity(.6); }
+
+/* ---- motion ---- */
+@keyframes wel-next { from { opacity: 0; transform: translateX(44px); } }
+@keyframes wel-prev { from { opacity: 0; transform: translateX(-44px); } }
+@keyframes wel-rib { from { opacity: 0; transform: rotate(var(--turn)) scale(.35); } }
+@keyframes wel-foot-in { from { opacity: 0; transform: scaleX(0); } }
+@keyframes wel-card { from { opacity: 0; transform: translateY(16px) scale(.94); } }
+@keyframes wel-hit { 0% { transform: scale(.97); } 45% { transform: scale(1.018); } }
+@keyframes wel-ready { 50% { transform: scale(1.07); box-shadow: 0 0 0 7px color-mix(in srgb, var(--accent-s) 26%, transparent); } }
+@keyframes wel-stage-in { from { opacity: 0; transform: translateY(30px) scale(.93); } }
+
+.wel-page[data-motion="full"] .wel-body > * { animation: wel-next .5s var(--glide) backwards; }
+.wel-page[data-motion="full"] .wel-body.prev > * { animation-name: wel-prev; }
+.wel-page[data-motion="full"] .wel-body > :nth-child(2) { animation-delay: .06s; }
+.wel-page[data-motion="full"] .wel-body > :nth-child(3) { animation-delay: .12s; }
+.wel-page[data-motion="full"] .wel-body > :nth-child(n + 4) { animation-delay: .18s; }
+.wel-page[data-motion="full"] :is(.wel-look, .wel-key) { animation: wel-card .42s var(--glide) backwards; animation-delay: calc(.12s + var(--i) * 32ms); }
+.wel-page[data-motion="full"] .wel-key.hit { animation: wel-hit .38s var(--glide); }
+.wel-page[data-motion="full"] .wel-next.ready { animation: wel-ready .7s ease-in-out .5s 2; }
+.wel-page[data-motion="full"] :is(.wel-pick, .wel-key) { transition: transform .22s var(--spring), border-color .18s, box-shadow .18s; }
+.wel-page[data-motion="full"] :is(.wel-pick, .wel-key):hover { transform: translateY(-2px); }
+.wel-page[data-motion="full"] :is(.wel-pick, .wel-key):active { transform: scale(.97); transition-duration: .08s; }
+.wel-page[data-motion="full"] .wel-tick { transition: transform .34s var(--spring), opacity .16s; }
+.wel-page[data-motion="full"] .wel-dots i.on { animation: wel-dot .4s var(--glide); }
+@keyframes wel-dot { from { width: 7px; } }
+
+.wel-page[data-motion="full"] :is(.wd-win, .wd-space, .wd-bar, .wd-launch) { transition: left .5s var(--glide), top .5s var(--glide), right .5s var(--glide), bottom .5s var(--glide), width .5s var(--glide), height .5s var(--glide), transform .5s var(--glide), opacity .3s, background-color .4s, border-color .4s; }
+.wel-page[data-motion="full"] .wd-win { transition-timing-function: var(--glide); }
+.wel-page[data-motion="full"] .wd-ws i { transition: background-color .3s; }
+.wel-page[data-motion="full"] .wel[data-step="hello"] .wel-screen { animation: wel-stage-in .8s var(--glide) backwards; }
+.wel-page[data-motion="full"] .wel:is([data-step="hello"], [data-step="done"]) .rib { animation: wel-rib .85s var(--spring) backwards; animation-delay: calc(.32s + var(--r) * .09s); }
+.wel-page[data-motion="full"] .wel:is([data-step="hello"], [data-step="done"]) .foot { transform-origin: 60px 83px; animation: wel-foot-in .5s var(--glide) .18s backwards; }
+.wel-page[data-motion="reduced"] .wel-body { animation: part-fade .22s ease-out; }
+
+/* A narrow window: the words over the desktop. */
+@media (max-width: 900px) {
+  .wel { grid-template-columns: 1fr; }
+  .wel-side { padding: 30px 28px 24px; }
+  .wel-stage { display: none; }
+}
+@media (max-height: 640px) {
+  .wel-t { font-size: 27px; }
+  .wel-side { padding-top: 24px; padding-bottom: 22px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wel-page *, .wel-page *::after { animation: none !important; transition: none !important; }
+}

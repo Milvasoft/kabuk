@@ -10,7 +10,10 @@ use kabuk_win::webview::Resource;
 const INDEX: &str = include_str!("../ui/index.html");
 const DESIGN_CSS: &str = include_str!("../ui/design.css");
 const APP_CSS: &str = include_str!("../ui/app.css");
+const MOTION_CSS: &str = include_str!("../ui/motion.css");
+const WELCOME_CSS: &str = include_str!("../ui/welcome.css");
 const SCRIPT: &str = include_str!("../ui/settings.js");
+const WELCOME: &str = include_str!("../ui/welcome.js");
 const ART: &str = include_str!("../ui/design-art.js");
 const MARK_ON_DARK: &str = include_str!("../../../assets/logo/kabuk-mark-on-dark.svg");
 const MARK_ON_LIGHT: &str = include_str!("../../../assets/logo/kabuk-mark-on-light.svg");
@@ -84,8 +87,11 @@ pub fn get(path: &str) -> Option<Resource> {
         "" | "index.html" => text(INDEX, "text/html; charset=utf-8"),
         "design.css" => text(DESIGN_CSS, "text/css; charset=utf-8"),
         "app.css" => text(APP_CSS, "text/css; charset=utf-8"),
+        "motion.css" => text(MOTION_CSS, "text/css; charset=utf-8"),
+        "welcome.css" => text(WELCOME_CSS, "text/css; charset=utf-8"),
         "fonts.css" => text(font_faces(), "text/css; charset=utf-8"),
         "settings.js" => text(SCRIPT, "text/javascript; charset=utf-8"),
+        "welcome.js" => text(WELCOME, "text/javascript; charset=utf-8"),
         "design-art.js" => text(ART, "text/javascript; charset=utf-8"),
         "sprite.svg" => text(sprite(), "image/svg+xml"),
         "mark-dark.svg" => text(MARK_ON_DARK, "image/svg+xml"),
@@ -117,8 +123,11 @@ mod tests {
             "index.html",
             "design.css",
             "app.css",
+            "motion.css",
+            "welcome.css",
             "fonts.css",
             "settings.js",
+            "welcome.js",
             "design-art.js",
             "sprite.svg",
             "mark-dark.svg",

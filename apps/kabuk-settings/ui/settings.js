@@ -161,6 +161,7 @@
     post({ op: "capture-keys", on });
   }
   function onChord(chord) {
+    if (ui.page === "welcome") { welcome.chord(chord); return; }
     const c = ui.capture;
     if (!c || c.mods) return;
     if (chord === "Esc") { ui.capture = null; capture(false); render(); return; }
@@ -1007,6 +1008,7 @@ ${escapeHtml(f.text)}</textarea>
     return head(t("navAbout"), tv("setVersion", S.version)) + `
       <div class="meter" style="grid-template-columns:repeat(4,1fr)">${meters.map(([v, n]) => `<div><b>${escapeHtml(v)}</b><span>${n}</span></div>`).join("")}</div>
       ${i.running ? row(t("setQuit"), t("setQuitH"), `<button class="set-btn ghost" type="button" data-quit>${t("setQuitBtn")}</button>`) : `<div class="note">${t("setNotRunning")}</div>`}
+      ${row(t("setWelcome"), t("setWelcomeH"), `<button class="set-btn ghost" type="button" data-welcome>${t("setWelcomeBtn")}</button>`)}
       ${updateRow()}
       ${settingsFileGroup()}`;
   }
@@ -1052,6 +1054,19 @@ ${escapeHtml(f.text)}</textarea>
   }
 
   const PAGES = { look: lookPage, wall: wallPage, saver: saverPage, bar: barPage, windows: windowsPage, desktops: desktopsPage, plugins: pluginsPage, rules: rulesPage, game: gamePage, launcher: launcherPage, capture: capturePage, expansion: expansionPage, keys: keysPage, lang: langPage, oled: oledPage, about: aboutPage };
+
+  /* The introduction (PLAN M26), a page of its own without the menu. */
+  const welcome = window.kabukWelcome({
+    t, tv, icon, escapeHtml, set, post, kbds, code,
+    lookNames: LOOK_NAMES,
+    state: () => S,
+    art: () => A,
+    page: () => ui.page,
+    back: () => ui.back,
+    open: openPage,
+    motion: () => moves(),
+    tokens: applyTokens,
+  });
 
   /* ---------- search (PLAN M19 U20) ---------- */
   /* Settings found by their label, hint and page in the language in use: every page drawn
@@ -1126,9 +1141,19 @@ ${escapeHtml(f.text)}</textarea>
   }
 
   /* ---------- drawing ---------- */
+  function applyTokens(screen) {
+    for (const [k, v] of Object.entries(S.tokens)) {
+      screen.style.setProperty("--" + k, v);
+      document.documentElement.style.setProperty("--" + k, v);
+    }
+    // The quiet text's own colour, for motion.css to lift over the light.
+    document.documentElement.style.setProperty("--quiet", S.tokens.dim);
+  }
   function render() {
     if (!S) return;
+    if (ui.page === "welcome") { welcome.render(); return; }
     const app = document.getElementById("app");
+    const before = seen(app);
     const scrolled = app.querySelector(".set-main")?.scrollTop || 0;
     const focused = document.activeElement?.id;
     // Where the caret was in the field typed in (the search field draws the page again).
@@ -1151,10 +1176,7 @@ ${escapeHtml(f.text)}</textarea>
         <div class="set-main">${problems}${refused}${page}</div>
       </div></div>`;
     const screen = app.querySelector(".screen");
-    for (const [k, v] of Object.entries(S.tokens)) {
-      screen.style.setProperty("--" + k, v);
-      document.documentElement.style.setProperty("--" + k, v);
-    }
+    applyTokens(screen);
     app.querySelector(".set-main").scrollTop = scrolled;
     if (ui.found && ui.found.page === ui.page && !ui.search.trim()) app.querySelector(".set-main").querySelectorAll(FINDABLE)[ui.found.n]?.classList.add("found");
     if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
@@ -1162,10 +1184,136 @@ ${escapeHtml(f.text)}</textarea>
     checkRule();
     checkSnippet();
     document.title = t("setBrand");
+    settle(app, before);
+  }
+
+  /* ---------- motion (PLAN M26, DECISIONS D116) ---------- */
+  /* The page is drawn anew at every change, so what moves is worked out from the drawing
+     before: the menu's marker, a row of choices' and a switch's knob go from where they were,
+     and a page's parts come in once, when it opens. A drawing that comes meanwhile (an answer
+     from Rust) carries on where the motion had got to. */
+  const GLIDE_MS = 340;
+  const KNOB_MS = 360;
+  const ENTER_MS = 1100;
+  const MOST_PARTS = 14;
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const moves = () => (S && !still.matches ? cfg().appearance.animations : "off");
+  const going = new Map(); // what is under way: its key to { from, at }
+  let entered = { page: null, at: 0 };
+  const place = (el) => ({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
+  const markers = (app) => {
+    const all = [["nav", app.querySelector(".set-nav.on")]];
+    app.querySelectorAll(".seg button.on[data-set]").forEach((b) => all.push(["seg " + b.dataset.set, b]));
+    return all.filter(([, el]) => el);
+  };
+  const knobs = (app) => [...app.querySelectorAll(".tgl[data-tgl]")].map((b) => ["tgl " + b.dataset.tgl, b]);
+  const cards = (app) => [...app.querySelectorAll(":is(.theme-card, .saver, .swatch).on[data-set]")];
+  /** What the drawing on screen shows, before the next takes its place. */
+  function seen(app) {
+    if (moves() !== "full" || !app.querySelector(".set-win")) return null;
+    return {
+      markers: new Map(markers(app).map(([k, el]) => [k, { ...place(el), what: el.dataset.page || el.dataset.val }])),
+      knobs: new Map(knobs(app).map(([k, el]) => [k, el.getAttribute("aria-checked")])),
+      cards: new Map(cards(app).map((el) => [el.dataset.set, el.dataset.val])),
+    };
+  }
+  function glide(el, from, elapsed) {
+    const css = getComputedStyle(el);
+    const g = document.createElement("i");
+    g.className = "glider";
+    for (const p of ["backgroundColor", "backgroundImage", "boxShadow", "borderRadius", "border"]) g.style[p] = css[p];
+    const to = place(el);
+    const at = (r) => ({ transform: `translate(${r.x}px, ${r.y}px)`, width: `${r.w}px`, height: `${r.h}px` });
+    const box = el.parentElement;
+    box.classList.add("gliding");
+    box.prepend(g);
+    el.classList.add("under-glider");
+    const a = g.animate([at(from), at(to)], { duration: GLIDE_MS, easing: "cubic-bezier(.16, 1, .3, 1)", fill: "both" });
+    a.currentTime = elapsed;
+    a.onfinish = () => { g.remove(); el.classList.remove("under-glider"); if (!box.querySelector(".glider")) box.classList.remove("gliding"); };
+  }
+  /** Plays what changed from the drawing `before` to the one now on screen. */
+  function settle(app, before) {
+    const level = moves();
+    const now = performance.now();
+    const page = ui.search.trim() ? "search" : ui.page;
+    const main = app.querySelector(".set-main");
+    if (entered.page !== page) entered = { page, at: now };
+    if (level !== "off" && now - entered.at < ENTER_MS) {
+      main.classList.add("enter");
+      main.style.setProperty("--late", `${Math.round(now - entered.at)}ms`);
+      // Groups come in row by row, everything else whole.
+      main.querySelectorAll(":scope > *:not(.set-grp), :scope > .set-grp > *").forEach((el, i) => {
+        el.classList.add("part");
+        el.style.setProperty("--i", Math.min(i, MOST_PARTS));
+      });
+    }
+    if (level !== "full") { going.clear(); return; }
+    const play = (key, changed, from, ms, run) => {
+      if (changed) going.set(key, { from, at: now });
+      const g = going.get(key);
+      if (!g) return;
+      if (now - g.at >= ms) { going.delete(key); return; }
+      run(g.from, now - g.at);
+    };
+    markers(app).forEach(([k, el]) => {
+      const old = before?.markers.get(k);
+      play(k, old && old.what !== (el.dataset.page || el.dataset.val), old, GLIDE_MS, (from, t0) => glide(el, from, t0));
+    });
+    knobs(app).forEach(([k, el]) => {
+      const old = before?.knobs.get(k);
+      const on = el.getAttribute("aria-checked") === "true";
+      play(k, old != null && old !== String(on), null, KNOB_MS, (_, t0) => {
+        const [off, over] = ["translateX(0)", "translateX(20px)"];
+        const a = el.animate([{ transform: on ? off : over }, { transform: on ? over : off }], { duration: KNOB_MS, easing: "cubic-bezier(.34, 1.56, .64, 1)", pseudoElement: "::after" });
+        a.currentTime = t0;
+      });
+    });
+    cards(app).forEach((el) => {
+      const old = before?.cards.get(el.dataset.set);
+      if (old && old !== el.dataset.val) el.classList.add("just-picked");
+    });
+  }
+  /** Draws a state that brought other colours: the new look opens from where it was chosen. */
+  let pointer = null;
+  /** The new look opening, and the button held down. */
+  let opening = null;
+  let held = null;
+  const buttonAt = (e) => document.elementFromPoint(e.clientX, e.clientY)?.closest("button");
+  document.addEventListener("pointerdown", (e) => {
+    pointer = [e.clientX, e.clientY];
+    // While a look opens, the page under it takes no clicks: a press ends the opening.
+    opening?.skipTransition();
+    held = buttonAt(e);
+  }, true);
+  document.addEventListener("pointercancel", () => { held = null; }, true);
+  // That press gives no click, nor does one whose button a new state drew again meanwhile:
+  // where the browser gave none, the same button at that place takes it.
+  let clicked = false;
+  document.addEventListener("click", (e) => { clicked = clicked || !!e.target.closest("button"); }, true);
+  document.addEventListener("pointerup", (e) => {
+    const was = held;
+    held = null;
+    if (!was || e.button !== 0) return;
+    const now = buttonAt(e);
+    if (!now || JSON.stringify(now.dataset) !== JSON.stringify(was.dataset)) return;
+    clicked = false;
+    setTimeout(() => { if (!clicked && now.isConnected) now.click(); });
+  }, true);
+  function renderLook() {
+    if (held || moves() !== "full" || document.hidden || !document.startViewTransition) { render(); return; }
+    const [x, y] = pointer || [innerWidth / 2, innerHeight / 2];
+    document.documentElement.style.setProperty("--from-x", `${x}px`);
+    document.documentElement.style.setProperty("--from-y", `${y}px`);
+    const v = opening = document.startViewTransition(render);
+    v.finished.catch(() => {}).then(() => { if (opening === v) opening = null; });
+    // Cut short by the next one: nothing to do.
+    for (const p of [v.ready, v.finished]) p.catch(() => {});
   }
 
   /* ---------- input ---------- */
   function openPage(page) {
+    if (ui.page === "welcome" && page !== "welcome") welcome.leave();
     ui.page = page; ui.refused = null; ui.capture = null; capture(false); ui.ruleForm = null; ui.rulePicking = false; ui.snippetForm = null; ui.dimCustom = null;
     ui.fileMsg = null; ui.confirmReset = false; ui.search = "";
     if (ui.page === "about" || ui.page === "wall" || ui.page === "rules") post({ op: "info" });
@@ -1175,9 +1323,11 @@ ${escapeHtml(f.text)}</textarea>
   document.addEventListener("click", (e) => {
     const on = (sel) => e.target.closest(sel);
     let el;
+    if (ui.page === "welcome") { welcome.click(e); return; }
     ui.found = null;
     if ((el = on("[data-found]"))) { const hit = (ui.hits || [])[Number(el.dataset.found)]; if (hit) goToFound(hit); return; }
     if ((el = on("[data-page]"))) { openPage(el.dataset.page); return; }
+    if (on("[data-welcome]")) { ui.back = ui.page; openPage("welcome"); return; }
     // Plugins (DECISIONS D111).
     if (on("[data-plugins-catalog]")) { ui.pluginsFetching = true; render(); post({ op: "plugins-catalog" }); return; }
     if ((el = on("[data-plugin-install]"))) { ui.pluginProgress = null; post({ op: "plugin-install", id: el.dataset.pluginInstall }); return; }
@@ -1398,9 +1548,10 @@ ${escapeHtml(f.text)}</textarea>
   webview.addEventListener("message", (e) => {
     const m = JSON.parse(e.data);
     switch (m.op) {
-      case "state":
+      case "state": {
         searchIndex = null;
         // After a change only what it can have changed comes (PLAN M19 P18).
+        const old = S;
         S = m.partial && S ? { ...S, ...m } : m;
         if (m.theme_imported != null) ui.themeMsg = tv("thImported", m.theme_imported);
         if (m.settings_done) {
@@ -1417,8 +1568,10 @@ ${escapeHtml(f.text)}</textarea>
           ui.wallTab = "pick";
           chooseWall("generated", null, m.applied_wall);
         }
-        render();
+        if (old && JSON.stringify(old.tokens) !== JSON.stringify(S.tokens)) renderLook();
+        else render();
         break;
+      }
       case "gen-connected":
         ui.ollama = { ok: m.ok, model: m.model || "" };
         render();
@@ -1506,7 +1659,7 @@ ${escapeHtml(f.text)}</textarea>
         break;
       case "open":
         // Asked for by another Kabuk program, or by a second start.
-        if (S && Object.hasOwn(PAGES, m.page)) openPage(m.page);
+        if (S && (Object.hasOwn(PAGES, m.page) || m.page === "welcome")) openPage(m.page);
         break;
       case "picked":
         if (!m.path) break;
@@ -1521,6 +1674,6 @@ ${escapeHtml(f.text)}</textarea>
   fetch("sprite.svg").then((r) => r.text()).then((svg) => { document.getElementById("sprite").innerHTML = svg; });
   // The page the window was opened for (`kabuk-settings --module capture`).
   const asked = location.hash.slice(1);
-  if (Object.hasOwn(PAGES, asked)) ui.page = asked;
+  if (Object.hasOwn(PAGES, asked) || asked === "welcome") ui.page = asked;
   post({ op: "load" });
 })();
