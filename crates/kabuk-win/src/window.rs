@@ -829,6 +829,35 @@ impl Hwnd {
         }
     }
 
+    /// Lets the user resize and maximise a window of this process, or not. One that cannot
+    /// be resized floats under Kabuk's window manager (`kabuk_core::wm::classify`).
+    pub fn set_resizable(self, on: bool) -> bool {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowLongPtrW, SWP_FRAMECHANGED, SWP_NOMOVE, WS_MAXIMIZEBOX,
+        };
+        if self.pid() != Some(std::process::id()) {
+            return false;
+        }
+        let border = WS_THICKFRAME.0 | WS_MAXIMIZEBOX.0;
+        let style = self.long(GWL_STYLE);
+        let style = if on { style | border } else { style & !border };
+        // SAFETY: a style of our own process's window, then its frame computed again with
+        // the size, place and order it has.
+        unsafe {
+            SetWindowLongPtrW(self.raw(), GWL_STYLE, style as isize);
+            SetWindowPos(
+                self.raw(),
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+            .is_ok()
+        }
+    }
+
     /// Whether a visible ordinary (not topmost) window is above this one in the z-order.
     /// A topmost window should never be, yet Kabuk's bars were found under ordinary
     /// windows on the user's machine, as was a topmost window of Explorer's (D78).
@@ -1048,6 +1077,7 @@ mod tests {
         assert_eq!(h.title(), "");
         assert!(!h.show_async());
         assert!(!h.minimize_async() && !h.restore_async());
+        assert!(!h.set_resizable(true), "nor is a window of another process");
     }
 
     #[test]

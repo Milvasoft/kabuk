@@ -12,9 +12,32 @@ mod resources;
 
 use kabuk_core::instance::Instance;
 use kabuk_core::paths::Paths;
+use kabuk_core::state::Rect;
 
 /// The window's size before the user resizes it (the design's 1200 × 740 screen).
 const SIZE: (i32, i32) = (1200, 740);
+
+/// The introduction's page (DECISIONS D116), and the most of the monitor its window takes.
+const INTRODUCTION: &str = "welcome";
+const MOST_OF_MONITOR: f32 = 0.92;
+
+/// The introduction's window: in the middle of `area`, [`SIZE`] at `dpi`, smaller where the
+/// monitor is.
+fn introduction_place(area: Rect, dpi: u32) -> Rect {
+    let fit = |dips: i32, room: i32| {
+        let wanted = dips as f32 * dpi as f32 / 96.0;
+        wanted.min(room as f32 * MOST_OF_MONITOR).round() as i32
+    };
+    let (room_w, room_h) = (area.right - area.left, area.bottom - area.top);
+    let (w, h) = (fit(SIZE.0, room_w), fit(SIZE.1, room_h));
+    let (left, top) = (area.left + (room_w - w) / 2, area.top + (room_h - h) / 2);
+    Rect {
+        left,
+        top,
+        right: left + w,
+        bottom: top + h,
+    }
+}
 
 /// `--config <file>` and `--state-dir <dir>`, as kabuk.exe passes its own.
 fn arg(name: &str) -> Option<std::path::PathBuf> {
@@ -79,9 +102,42 @@ fn main() {
             std::process::exit(kabuk_core::instance::exit::STARTUP_FAILED);
         }
     };
+    if page.as_deref() == Some(INTRODUCTION) {
+        // Not a tile among the windows already open: it cannot be resized, so it floats.
+        window.hwnd().set_resizable(false);
+        if let Some(m) = kabuk_win::shell::monitors().first() {
+            window.hwnd().place_frame_async(introduction_place(m.work_area, m.dpi));
+        }
+    }
     let start = page.map_or("index.html".to_owned(), |p| format!("index.html#{p}"));
     if let Err(e) = window.navigate(&start) {
         tracing::error!(error = %e, "settings page not loaded");
     }
     std::process::exit(window.run());
+}
+
+#[cfg(test)]
+mod tests {
+    //! Edge cases: a scaled monitor, one left of the main one, one smaller than the window.
+    use super::*;
+
+    #[test]
+    fn the_introduction_is_in_the_middle_at_the_monitors_scale() {
+        let area = |left, top, right, bottom| Rect {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        assert_eq!(
+            introduction_place(area(0, 63, 2560, 1440), 144),
+            area(380, 196, 2180, 1306)
+        );
+        assert_eq!(
+            introduction_place(area(-1920, 40, 0, 1080), 96),
+            area(-1560, 190, -360, 930)
+        );
+        let small = introduction_place(area(0, 0, 1000, 600), 96);
+        assert_eq!(small, area(40, 24, 960, 576));
+    }
 }

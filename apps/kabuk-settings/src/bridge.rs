@@ -251,6 +251,7 @@ impl Bridge {
             "preview-saver" => self.preview_saver(),
             "quit" => self.quit(),
             "close" => self.close(),
+            "resizable" => self.resizable(),
             "update-check" => self.check_update(),
             "open-config" => self.open_config(),
             "gallery-previews" => {
@@ -845,6 +846,14 @@ impl Bridge {
         json!({ "op": "closing" })
     }
 
+    /// The window becomes an ordinary one as the introduction goes on to the settings.
+    pub fn resizable(&self) -> Value {
+        for w in kabuk_win::window::windows_of_class(&kabuk_win::window::settings_class(self.instance.id())) {
+            w.set_resizable(true);
+        }
+        json!({ "op": "resizable" })
+    }
+
     /// Quits Kabuk (asked for by the user): its shell and watchdog stop and everything it
     /// changed comes back, as `kabuk --restore` does; the page then shows it not running.
     pub fn quit(&self) -> Value {
@@ -1314,6 +1323,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let b = bridge(&dir, Some("schema = 1\n"));
         assert_eq!(reply(&b, json!({"op": "close"})), json!({"op": "closing"}));
+        assert_eq!(reply(&b, json!({"op": "resizable"})), json!({"op": "resizable"}));
         assert_eq!(std::fs::read_to_string(&b.config_file).unwrap(), "schema = 1\n");
     }
 

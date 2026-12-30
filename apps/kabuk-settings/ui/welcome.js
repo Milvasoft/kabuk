@@ -246,7 +246,7 @@ window.kabukWelcome = function (host) {
     } else if ((el = on("[data-wel-try]"))) tryOut(el.dataset.welTry);
     else if (on("[data-wel-next]")) go(1);
     else if (on("[data-wel-back]")) go(-1);
-    else if (on("[data-wel-settings]")) { leave(); host.open("look"); }
+    else if (on("[data-wel-settings]")) { leave(); post({ op: "resizable" }); host.open("look"); }
     else if (on("[data-wel-skip]") || on("[data-wel-finish]")) {
       // Asked for again from the About page it goes back there; on the first start it is done.
       const back = host.back();
