@@ -9,6 +9,7 @@ use kabuk_win::picture_file::{encoded, save, Format};
 use kabuk_win::shellitems::{known_folder, Folder};
 
 use crate::env::Env;
+use crate::screen::Then;
 
 /// The folder a kind is saved in when the user chose none, inside Pictures and Videos;
 /// the names Windows' own tool uses, so both tools' captures are found together.
@@ -246,6 +247,27 @@ pub fn search_bing(env: &Env, p: &Picture) -> std::io::Result<()> {
     kabuk_win::shellitems::open(&page.to_string_lossy())
 }
 
+/// What is done by itself with a new screenshot (DECISIONS D117).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ByItself {
+    pub copy: bool,
+    pub edit: bool,
+}
+
+/// What `then`, the button pressed, and the settings ask for: a button always does what it
+/// says, whatever is switched off.
+pub fn by_itself(c: &Capture, then: Then) -> ByItself {
+    ByItself {
+        copy: c.copy_pictures || then == Then::Copy,
+        edit: then == Then::Edit || (c.open_editor && then == Then::Notice),
+    }
+}
+
+/// Whether a screenshot is copied again when something is drawn on it.
+pub fn copies_changes(c: &Capture) -> bool {
+    c.copy_pictures && c.copy_changes
+}
+
 pub fn copy(p: &Picture, file: Option<&Path>) -> bool {
     let done = encoded(p, Format::Png).and_then(|png| kabuk_win::clipboard::set_picture(p, &png, file));
     if let Err(e) = &done {
@@ -256,8 +278,42 @@ pub fn copy(p: &Picture, file: Option<&Path>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    //! Edge cases: no folder chosen, a variable in it, blanks only, the border off.
+    //! Edge cases: no folder chosen, a variable in it, blanks only, the border off; copying
+    //! and the editor switched on and off, against a button that asks for them.
     use super::*;
+
+    #[test]
+    fn a_screenshot_is_copied_and_opened_as_the_settings_say() {
+        let c = |copy_pictures, open_editor| Capture {
+            copy_pictures,
+            open_editor,
+            ..Capture::default()
+        };
+        let does = |c: &Capture, then| {
+            let b = by_itself(c, then);
+            (b.copy, b.edit)
+        };
+        assert_eq!(does(&Capture::default(), Then::Notice), (true, false));
+        assert_eq!(does(&c(false, false), Then::Notice), (false, false));
+        assert_eq!(does(&c(true, true), Then::Notice), (true, true));
+        assert_eq!(does(&c(false, true), Then::Notice), (false, true));
+        // The buttons: Copy copies and does not open, Edit opens, Share does neither.
+        assert_eq!(does(&c(false, true), Then::Copy), (true, false));
+        assert_eq!(does(&c(false, false), Then::Edit), (false, true));
+        assert_eq!(does(&c(false, true), Then::Share), (false, false));
+    }
+
+    #[test]
+    fn changes_are_copied_only_where_screenshots_are() {
+        for (pictures, changes, copied) in [(true, true, true), (true, false, false), (false, true, false)] {
+            let c = Capture {
+                copy_pictures: pictures,
+                copy_changes: changes,
+                ..Capture::default()
+            };
+            assert_eq!(copies_changes(&c), copied, "{pictures} {changes}");
+        }
+    }
 
     #[test]
     fn the_users_folder_wins() {

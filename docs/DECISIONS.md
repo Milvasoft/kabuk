@@ -8,6 +8,9 @@ No open decisions.
 
 ## Decided and proposed
 
+### D117 · A screenshot opens and is copied as the user likes — Decided (2026-12-30)
+Asked for by the user. Two switches in Settings › Screen capture: `capture.open_editor` (off as before: the notice in the corner; on: every new screenshot opens in the editor) and `capture.copy_pictures` (on as before: every screenshot goes to the clipboard at once). The buttons on the capture bar do what they say whatever is switched off: Copy copies, Edit opens the editor. With copying off a marked-up screenshot is not copied either, so `copy_changes` counts, and is shown, only with it on. The notice and Settings no longer say that a screenshot is always copied.
+
 ### D116 · More motion, and an introduction on the first start — Decided (2026-12-30)
 Asked for by the user: Kabuk's surfaces felt raw, as if nothing on them moved, and nothing showed a newcomer around. This replaces the design page's motion rule as D33 took it over (120-220 ms, no bounce); what D33 says about leaving, interrupting, the keyboard and the three levels stays.
 - **The rule now:** 200-420 ms coming in, 60 % of that going out. What comes to the user may go a little past its place and settle (a small spring), at the level Full only. Still opacity, place and size alone, still played by the compositor, and still nothing that runs while nothing happens. Values in `kabuk_ui::motion`.

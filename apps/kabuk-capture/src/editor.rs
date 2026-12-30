@@ -695,7 +695,7 @@ impl Editor {
     }
 
     fn changed(&mut self, env: &Env) {
-        if env.config.capture.copy_changes {
+        if keep::copies_changes(&env.config.capture) {
             self.stage.window.set_timer(TIMER_COPY, COPY);
         }
     }

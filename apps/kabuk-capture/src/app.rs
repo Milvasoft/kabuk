@@ -663,7 +663,8 @@ impl App {
         }
     }
 
-    /// A new screenshot: on the clipboard, in its folder, then what was asked for.
+    /// A new screenshot: in its folder and on the clipboard as the settings say, then what
+    /// was asked for.
     fn taken(&mut self, p: Rc<Picture>, then: Then) {
         if then == Then::Save {
             match keep::save_as(&self.env, &p) {
@@ -681,24 +682,19 @@ impl App {
             return;
         }
         let file = keep::save_new(&self.env, &p);
-        let copied = keep::copy(&p, file.as_deref());
-        match then {
-            Then::Edit => return self.edit(p, file),
-            Then::Share => {
-                self.tell(About::Picture {
-                    picture: p,
-                    file,
-                    copied,
-                });
-                return self.share_notice();
-            }
-            _ => {}
+        let does = keep::by_itself(&self.env.config.capture, then);
+        let copied = does.copy && keep::copy(&p, file.as_deref());
+        if does.edit {
+            return self.edit(p, file);
         }
         self.tell(About::Picture {
             picture: p,
             file,
             copied,
         });
+        if then == Then::Share {
+            self.share_notice();
+        }
     }
 
     /// Opens a file from the disk in its own window, or an empty window.

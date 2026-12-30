@@ -2,9 +2,11 @@
   "places": [
     {"tour": "nav-capture", "label": "Screen capture", "does": "Settings for screenshots, print screen, screen recording, video, text from the screen, Snipping Tool"},
     {"tour": "capture-take-over", "label": "Use Kabuk for Windows' capture shortcuts", "open": ["nav-capture"], "does": "Give Win+Shift+S and PrtSc to Kabuk or back to Windows' Snipping Tool"},
+    {"tour": "capture-open-editor", "label": "Open the editor after a screenshot", "open": ["nav-capture"], "does": "Open every new screenshot in the editor at once, or show only a small preview"},
     {"tour": "capture-save-pictures", "label": "Save screenshots automatically", "open": ["nav-capture"], "does": "Turn automatic saving of screenshots on or off"},
     {"tour": "capture-pictures-folder", "label": "Screenshot folder", "open": ["nav-capture"], "does": "Change where screenshots are saved"},
-    {"tour": "capture-copy-changes", "label": "Copy again after each change", "open": ["nav-capture"], "does": "Copy an edited, marked-up screenshot to the clipboard after each change"},
+    {"tour": "capture-copy-pictures", "label": "Copy screenshots to the clipboard", "open": ["nav-capture"], "does": "Turn automatic copying of screenshots to the clipboard on or off"},
+    {"tour": "capture-copy-changes", "label": "Copy again after each change", "open": ["nav-capture"], "does": "Copy an edited, marked-up screenshot to the clipboard after each change", "needs": "“Copy screenshots to the clipboard” is on"},
     {"tour": "capture-ask-pictures", "label": "Ask before closing an unsaved screenshot", "open": ["nav-capture"], "does": "Warn before closing a screenshot with unsaved changes"},
     {"tour": "capture-several-windows", "label": "Open each capture in its own window", "open": ["nav-capture"], "does": "One window for all captures or a window for each"},
     {"tour": "capture-hdr", "label": "Correct HDR colours", "open": ["nav-capture"], "does": "Fix washed out or too bright screenshots from an HDR monitor"},

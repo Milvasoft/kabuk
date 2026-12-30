@@ -1310,8 +1310,13 @@ pub struct Capture {
     /// Empty: Videos › Screen Recordings.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub videos_folder: String,
-    /// A screenshot goes to the clipboard again after each change of it.
+    /// Each screenshot goes to the clipboard by itself (DECISIONS D117).
+    pub copy_pictures: bool,
+    /// A screenshot goes to the clipboard again after each change of it, while
+    /// `copy_pictures` is on.
     pub copy_changes: bool,
+    /// A new screenshot opens in the editor instead of the notice in the corner.
+    pub open_editor: bool,
     /// A recording goes to the clipboard when it ends.
     pub copy_videos: bool,
     /// Asks before changes to a screenshot, or a recording, are lost.
@@ -1362,7 +1367,9 @@ impl Default for Capture {
             pictures_folder: String::new(),
             save_videos: true,
             videos_folder: String::new(),
+            copy_pictures: true,
             copy_changes: true,
+            open_editor: false,
             copy_videos: true,
             ask_pictures: true,
             ask_videos: true,

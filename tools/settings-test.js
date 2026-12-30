@@ -348,7 +348,7 @@ async function main() {
   // Screen capture (PLAN M24): every `[capture]` setting has its control, the values land
   // in the file, and another Kabuk program can open the page.
   await go("capture");
-  const fields = ["take_over", "save_pictures", "copy_changes", "ask_pictures", "several_windows", "hdr", "border", "save_videos", "copy_videos", "ask_videos", "microphone", "system_sound", "pointer", "scan_text", "copy_text", "join_lines", "hide_emails", "hide_phones"];
+  const fields = ["take_over", "open_editor", "save_pictures", "copy_pictures", "copy_changes", "ask_pictures", "several_windows", "hdr", "border", "save_videos", "copy_videos", "ask_videos", "microphone", "system_sound", "pointer", "scan_text", "copy_text", "join_lines", "hide_emails", "hide_phones"];
   const unset = [];
   for (const f of fields) {
     const at = page.locator(`[data-tgl="capture.${f}"]`);
@@ -358,6 +358,11 @@ async function main() {
     if (f !== "border") { await at.click(); await settled(); }
   }
   check(unset.length === 0, `capture: ${fields.length} switches written (${unset.join(", ")})`);
+  // Without copying there is nothing to copy again (DECISIONS D117).
+  await page.click(`[data-tgl="capture.copy_pictures"]`); await settled();
+  check((await page.locator(`[data-tgl="capture.copy_changes"]`).count()) === 0, "capture: copying off, copying again is not offered");
+  await page.click(`[data-tgl="capture.copy_pictures"]`); await settled();
+  check((await page.locator(`[data-tgl="capture.copy_changes"]`).count()) === 1, "capture: copying on, it is again");
   check((await page.locator(".cap-shot").count()) === 1, "capture: the outline previewed once it is on");
   await page.$eval("#cap-border-color", (el) => { el.value = "#12ab34"; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settled();
   await page.$eval("#cap-border-width", (el) => { el.value = "6"; el.dispatchEvent(new Event("change", { bubbles: true })); }); await settled();

@@ -840,9 +840,11 @@
       ${tgl("capture.take_over", t("setCapTakeOver"), t("setCapTakeOverH"), `data-tour="capture-take-over"`)}
       ${key("capture", "setKeyCapture")}${key("record", "setKeyRecord")}${key("extract_text", "setKeyExtractText")}</div>
       <div class="set-grp"><span class="gl">${t("setCapPictures")}</span>
+      ${tgl("capture.open_editor", t("setCapOpenEditor"), t("setCapOpenEditorH"), `data-tour="capture-open-editor"`)}
       ${tgl("capture.save_pictures", t("setCapSavePictures"), t("setCapSavePicturesH"), `data-tour="capture-save-pictures"`)}
       ${captureFolder("capture.pictures_folder", t("setCapPicturesFolder"), t("setCapPicturesOwn"), `data-tour="capture-pictures-folder"`)}
-      ${tgl("capture.copy_changes", t("setCapCopyChanges"), t("setCapCopyChangesH"), `data-tour="capture-copy-changes"`)}
+      ${tgl("capture.copy_pictures", t("setCapCopyPictures"), t("setCapCopyPicturesH"), `data-tour="capture-copy-pictures"`)}
+      ${c.copy_pictures ? tgl("capture.copy_changes", t("setCapCopyChanges"), t("setCapCopyChangesH"), `data-tour="capture-copy-changes"`) : ""}
       ${tgl("capture.ask_pictures", t("setCapAskPictures"), t("setCapAskPicturesH"), `data-tour="capture-ask-pictures"`)}
       ${tgl("capture.several_windows", t("setCapSeveral"), t("setCapSeveralH"), `data-tour="capture-several-windows"`)}
       ${tgl("capture.hdr", t("setCapHdr"), t("setCapHdrH"), `data-tour="capture-hdr"`)}
