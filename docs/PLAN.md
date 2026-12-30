@@ -694,6 +694,6 @@ Kabuk's own surfaces move more, and a newcomer is shown around (asked for by the
 - [x] A light follows the mouse over the bar's parts. *`the_light_is_around_its_part_and_inside_the_bar`, `the_apps_and_what_shows_nothing_get_no_light`; coming, pressed, moving on and going seen in the trial window.*
 - [x] The settings page moves, and its ground has a soft light over which every text can be read. *`tools/settings-test.js`; contrast measured over 12 looks, both modes and four accents: quiet text at least 5.07:1, the accent 4.58:1.*
 - [x] The introduction: six steps, every choice written, skipped at any step, seen again from About; both languages. *`tools/settings-test.js`, `the_page_can_close_its_window`.*
-- [ ] It opens on the first start of the shell. *Written; not tried with the shell running.*
+- [x] It opens on the first start of the shell, in the middle of the main monitor. *Tried on my desktop with a state folder of its own, windows open on two monitors; `the_introduction_is_in_the_middle_at_the_monitors_scale`.*
 - [ ] The integration tests over the shell. *Two expectations changed with the durations (`bar.rs`, `ipc.rs`); not run.*
 - [ ] Idle CPU unchanged and no frame dropped with the new motion. *No timer was added; not measured.*

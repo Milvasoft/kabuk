@@ -144,6 +144,9 @@ async function main() {
   });
   const ops = []; // every op the page sent, in order
   await page.exposeFunction("__toRust", (text) => {
+    // An answer more than asked for (the plugin catalog comes twice) must not make every
+    // later wait end one answer early.
+    answered = Math.min(answered, sent);
     sent++;
     const m = JSON.parse(text);
     ops.push(m.op);
