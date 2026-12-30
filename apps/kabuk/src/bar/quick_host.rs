@@ -269,7 +269,12 @@ impl Shared {
             }
         }
         let level = if again { Level::Off } else { self.motion_level() };
-        let shown = Shown::enter(&self.gpu, surface, window, (TIP.entrance, scale), level);
+        let shown = Shown::enter(&self.gpu, surface, window, (TIP.entrance, scale), level).cascade(
+            &self.gpu,
+            &layout,
+            &self.look.palette,
+            level,
+        );
         let _ = self.gpu.commit();
         if !again {
             if activate {

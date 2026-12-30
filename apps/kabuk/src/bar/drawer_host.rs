@@ -527,7 +527,13 @@ impl Shared {
         let paste = HotKey::register(&window, PASTE_ID, PASTE)
             .map_err(|e| tracing::warn!(error = %e, "Ctrl+V does not reach the drawer"))
             .ok();
-        let shown = Shown::enter(&self.gpu, surface, window, (TIP.entrance, scale), self.motion_level());
+        let level = self.motion_level();
+        let shown = Shown::enter(&self.gpu, surface, window, (TIP.entrance, scale), level).cascade(
+            &self.gpu,
+            &layout,
+            &self.look.palette,
+            level,
+        );
         let _ = self.gpu.commit();
         if pinned {
             shown.window().activate();

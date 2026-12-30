@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use kabuk_core::config::Animations;
 use kabuk_ui::geom::Scale;
-use kabuk_ui::motion::{Entrance, Level, Motion, Pose};
+use kabuk_ui::motion::{self, Entrance, Level, Motion, Pose};
 use kabuk_ui::node::Layout;
 use kabuk_ui::render::{Gpu, Palette, WindowSurface};
 use kabuk_win::msgloop::{PxRect, Window};
@@ -43,16 +43,19 @@ pub(super) struct Leaving {
 }
 
 impl Shown {
-    /// Starts `surface` (drawn at `scale`) hidden and plays its entrance at `level`.
-    /// The caller commits.
+    /// Starts `surface` (drawn at `scale`) hidden and plays its entrance at `level`; it
+    /// grows from the side the mouse is at. The caller commits.
     #[track_caller]
     pub(super) fn enter(
         gpu: &Gpu,
-        surface: Option<WindowSurface>,
+        mut surface: Option<WindowSurface>,
         window: Window,
         (entrance, scale): (Entrance, Scale),
         level: Level,
     ) -> Shown {
+        if let Some(s) = surface.as_mut() {
+            grow_from_mouse(s, &window, scale);
+        }
         let motion = match &surface {
             Some(s) => play_entrance(gpu, s, (entrance, scale), level),
             None => Motion::at_rest(Pose::SHOWN, Instant::now()),
@@ -64,6 +67,15 @@ impl Shown {
             entrance,
             scale,
         }
+    }
+
+    /// Lets the popup's rows (`layout`, as just drawn) come in one after another at full
+    /// motion (DECISIONS D116). The caller commits.
+    pub(super) fn cascade(mut self, gpu: &Gpu, layout: &Layout, palette: &Palette, level: Level) -> Shown {
+        if let Some(s) = self.surface.as_mut() {
+            cascade(gpu, s, layout, palette, self.scale, level);
+        }
+        self
     }
 
     /// The window alone, to be drawn again (the surface goes).
@@ -115,7 +127,7 @@ impl Shown {
     fn leave(mut self, gpu: &Gpu, level: Level, pictures: Pictures) -> Option<Leaving> {
         let now = Instant::now();
         let (hidden, seconds) = self.entrance.at(level);
-        let t = self.motion.towards(hidden, seconds, now);
+        let t = self.motion.towards(hidden, seconds * motion::LEAVE_SHARE, now);
         let surface = self.surface.take()?;
         if t.seconds <= 0.0 || surface.play(gpu, &t, self.scale).is_err() {
             return None;
@@ -132,6 +144,36 @@ impl Shown {
     }
 }
 
+/// The surface `s` of `window` grows from where the mouse is beside it, else its middle.
+pub(super) fn grow_from_mouse(s: &mut WindowSurface, window: &Window, scale: Scale) {
+    let (Some(r), Some((x, y))) = (window.hwnd().window_rect(), kabuk_win::input::cursor_pos()) else {
+        return;
+    };
+    let size = ((r.right - r.left) as f32, (r.bottom - r.top) as f32);
+    let mouse = ((x - r.left) as f32, (y - r.top) as f32);
+    let from = motion::pivot(size, mouse, motion::PIVOT_NEAR * scale.0);
+    if let Err(e) = s.set_pivot(from) {
+        tracing::warn!(error = %e, "popup grows from its middle");
+    }
+}
+
+/// [`Shown::cascade`] on a surface alone (the launcher's).
+pub(super) fn cascade(
+    gpu: &Gpu,
+    s: &mut WindowSurface,
+    layout: &Layout,
+    palette: &Palette,
+    scale: Scale,
+    level: Level,
+) {
+    if level != Level::Full {
+        return;
+    }
+    if let Err(e) = s.cascade(gpu, layout, palette, scale, (0.0, 0.0)) {
+        tracing::warn!(error = %e, "the rows come in together");
+    }
+}
+
 /// Starts `s` (drawn at `scale`) hidden and plays `entrance` at `level`; the caller
 /// commits. A surface the compositor cannot animate is shown at once.
 #[track_caller]
@@ -144,7 +186,8 @@ pub(super) fn play_entrance(
     let now = Instant::now();
     let (hidden, seconds) = entrance.at(level);
     let mut motion = Motion::at_rest(hidden, now);
-    let t = motion.towards(Pose::SHOWN, seconds, now);
+    let spring = if level == Level::Full { entrance.spring } else { 0.0 };
+    let t = motion.springing(Pose::SHOWN, seconds, spring, now);
     if let Err(e) = s.set_pose(hidden, scale).and_then(|()| s.play(gpu, &t, scale)) {
         tracing::warn!(error = %e, "popup entrance not played");
         let _ = s.set_pose(Pose::SHOWN, scale);

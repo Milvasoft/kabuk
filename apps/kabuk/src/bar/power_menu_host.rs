@@ -103,7 +103,13 @@ impl Shared {
                 tracing::warn!(error = %e, "power menu not drawn");
             }
         }
-        let shown = Shown::enter(&self.gpu, surface, window, (TIP.entrance, scale), self.motion_level());
+        let level = self.motion_level();
+        let shown = Shown::enter(&self.gpu, surface, window, (TIP.entrance, scale), level).cascade(
+            &self.gpu,
+            &layout,
+            &self.look.palette,
+            level,
+        );
         self.tell_power_menu(&shown, &layout, scale, None);
         let _ = self.gpu.commit();
         if activate {

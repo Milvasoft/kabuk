@@ -3505,7 +3505,7 @@ fn the_power_menu_opens_and_closes() {
     // M10: it enters quickly and, as it holds the keyboard, leaves at once (D33).
     let enters = sandbox.last_log_line(&["popup enters"]).expect("entrance logged");
     let expected = if kabuk_win::system::animations_on() {
-        "ms=180"
+        "ms=260"
     } else {
         "ms=0"
     };

@@ -124,6 +124,8 @@ mod bar_keys_host;
 pub mod capture_host;
 #[path = "keys_card_host.rs"]
 mod keys_card_host;
+#[path = "light_host.rs"]
+mod light_host;
 pub use bar_keys_host::{MSG_FOCUS_BAR, MSG_TEST_BAR_KEYS};
 #[path = "media_card_host.rs"]
 mod media_card_host;
@@ -224,7 +226,7 @@ mod timer {
     pub const APP_GRID_HOLD: usize = 29;
     /// An app dragged to a side edge of the grid stayed there: the page turns.
     pub const APP_GRID_EDGE: usize = 30;
-    /// Kabuk's first start: the shortcut card greets the user.
+    /// Kabuk's first start: the introduction opens (D116).
     pub const GREETING: usize = 31;
     /// The edited app grid's icons wiggle: the next frame.
     pub const APP_GRID_WIGGLE: usize = 32;
@@ -660,6 +662,10 @@ struct Bar {
     /// With `bar.autohide`: how much of the bar is on screen and where it is sliding;
     /// `None` for a bar that keeps its place (and reserves it).
     peek: Option<Peek>,
+    /// Just made: it comes in from its edge with its first drawing (D116).
+    arriving: bool,
+    /// The part the light is on ([`light_host`]).
+    lit: Option<light_host::Lit>,
     /// Tells it of drags over it (D86); taken off with it.
     _drag: Option<kabuk_win::droptarget::DragWatch>,
 }
@@ -709,6 +715,8 @@ struct Dock {
     rect: PxRect,
     /// The OLED shift it was last drawn with; `None` until drawn.
     drawn: Option<(i32, i32)>,
+    /// Just made: it comes in from its edge with its first drawing (D116).
+    arriving: bool,
     /// What it shows and where, for clicks (DECISIONS D17).
     apps: Vec<dock::DockApp>,
     layout: Layout,
@@ -3000,6 +3008,7 @@ impl Shared {
             frosted: Vec::new(),
             tint: [0; 4],
             drawn: None,
+            arriving: peek.is_none(),
             apps: Vec::new(),
             layout: Layout::default(),
             origin: Point::default(),
@@ -3567,6 +3576,7 @@ impl Shared {
             _ => None,
         };
         self.hover_app(index, app);
+        self.light_part(index, hit);
         self.drawer_hover(index, matches!(hit, Some((view::hit::DRAWER, _))));
     }
 
@@ -4174,7 +4184,8 @@ impl Shared {
     /// its apps changed; it grows and shrinks with them, centred on its edge.
     fn render_dock(&mut self, force: bool, shift: (i32, i32)) -> Result<bool, RenderError> {
         let apps = self.dock_apps();
-        let full = self.motion_level() == kabuk_ui::motion::Level::Full;
+        let level = self.motion_level();
+        let full = level == kabuk_ui::motion::Level::Full;
         if self.dock.is_none() {
             return Ok(false);
         }
@@ -4274,6 +4285,10 @@ impl Shared {
         }
         if let Some(r) = moved {
             d.window.set_rect(r);
+        }
+        if std::mem::take(&mut d.arriving) {
+            let away = arrives_from(d.edge, d.scale.dips(d.rect.h));
+            motion_host::play_entrance(&self.gpu, surface, (away, d.scale), level);
         }
         // At rest only the dock takes the mouse, not the empty room above it.
         let shape = (
@@ -4443,7 +4458,9 @@ impl Shared {
             origin: Point::default(),
             last: None,
             aside: false,
+            arriving: peek.is_none(),
             peek,
+            lit: None,
         })
     }
 
@@ -4879,10 +4896,12 @@ impl Shared {
                     });
                     self.bars[index].window.capture_mouse(true);
                 }
+                self.press_part(index, true);
                 Some(0)
             }
             msg::LBUTTONUP => {
                 let (x, y) = msg::point(m.lparam);
+                self.press_part(index, false);
                 if let Some(d) = self.app_drag.take() {
                     self.bars[index].window.capture_mouse(false);
                     if d.dragging {
@@ -5294,7 +5313,8 @@ impl Shared {
         let strip = style.strip() && wallpaper_behind_bars(self.config());
         let mut lost = false;
         let mut drew = false;
-        let blends = self.motion_level() != kabuk_ui::motion::Level::Off;
+        let level = self.motion_level();
+        let blends = level != kabuk_ui::motion::Level::Off;
         let mut blending = false;
         for i in 0..self.bars.len() {
             // A bar aside for a full-screen program is not drawn: nobody sees it, and the
@@ -5406,6 +5426,13 @@ impl Shared {
             }
             bar.layout = layout;
             bar.origin = origin;
+            if std::mem::take(&mut bar.arriving) {
+                if let Some(s) = &bar.surface {
+                    let away = arrives_from(bar.edge, bar.scale.dips(bar.rect.h));
+                    motion_host::play_entrance(&self.gpu, s, (away, bar.scale), level);
+                }
+            }
+            drew |= light_host::follow(bar, &self.gpu, &self.look, level);
             if tracing::enabled!(tracing::Level::DEBUG) {
                 let (texts, icons, images) = drawn(&bar.layout);
                 let total_us = started.elapsed().as_micros() as u64;
@@ -5453,6 +5480,7 @@ impl Shared {
                     .map_err(|e| tracing::error!(error = %e, "surface recreate failed"))
                     .ok();
                     bar.last = None;
+                    bar.lit = None;
                 }
                 if let Some(d) = self.dock.as_mut() {
                     d.surface =
@@ -5483,6 +5511,16 @@ fn drawn(layout: &Layout) -> (Vec<String>, Vec<&'static str>, Vec<u64>) {
         }
     }
     (texts, icons, images)
+}
+
+/// How a bar or dock of `height` DIPs at `edge` comes in: from beyond its edge, or fading in
+/// at the side of the monitor.
+fn arrives_from(edge: Edge, height: f32) -> kabuk_ui::motion::Entrance {
+    kabuk_ui::motion::bar_entrance(match edge {
+        Edge::Top => -height,
+        Edge::Bottom => height,
+        Edge::Left | Edge::Right => 0.0,
+    })
 }
 
 /// How much of an auto-hiding bar stays on screen, in physical pixels (at least one).

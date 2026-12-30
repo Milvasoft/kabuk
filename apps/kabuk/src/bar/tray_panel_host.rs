@@ -146,7 +146,15 @@ impl Shared {
                         tracing::warn!(error = %e, "tray panel not drawn");
                     }
                 }
-                Shown::enter(&self.gpu, surface, window, (TIP.entrance, scale), self.motion_level())
+                {
+                    let level = self.motion_level();
+                    Shown::enter(&self.gpu, surface, window, (TIP.entrance, scale), level).cascade(
+                        &self.gpu,
+                        &layout,
+                        &self.look.palette,
+                        level,
+                    )
+                }
             }
         };
         self.tell_tray_panel(&shown, (&layout, scale), selected);

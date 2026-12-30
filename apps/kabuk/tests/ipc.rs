@@ -26,7 +26,7 @@ const GAP: i32 = 10;
 /// Game mode off: a full-screen program on the real desktop would hold notices back and
 /// still animations, which these tests watch.
 const NO_GAME: &str = "[game]\ndetect = false\n";
-/// How far into a notice's exit its faded picture is read (of 220 ms).
+/// How far into a notice's exit its faded picture is read (of 228 ms).
 const INTO_EXIT: Duration = Duration::from_millis(40);
 
 struct Out {
@@ -997,7 +997,7 @@ fn a_notice_fades_in_and_out_letting_the_mouse_through() {
     );
     let enters = sandbox.last_log_line(&["popup enters"]).expect("entrance logged");
     if animates {
-        assert!(enters.contains("level=Full") && enters.contains("ms=220"), "{enters}");
+        assert!(enters.contains("level=Full") && enters.contains("ms=380"), "{enters}");
     } else {
         assert!(enters.contains("level=Off") && enters.contains("ms=0"), "{enters}");
     }
@@ -1025,7 +1025,7 @@ fn a_notice_fades_in_and_out_letting_the_mouse_through() {
     let left = wait_until(Duration::from_secs(6), || shown[0].passes_input() || !shown[0].exists());
     assert!(left.is_some(), "the notice did not leave");
     // The window lets the mouse through as soon as the exit is asked for, before the
-    // compositor shows its first faded frame: look a little into the 220 ms exit.
+    // compositor shows its first faded frame: look a little into the 228 ms exit.
     std::thread::sleep(INTO_EXIT);
     let leaving = look();
     let frames = kabuk_win::screen::Frames::now();

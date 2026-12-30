@@ -170,7 +170,13 @@ impl Shared {
                 tracing::warn!(error = %e, "keyboard panel not drawn");
             }
         }
-        let shown = Shown::enter(&self.gpu, surface, window, (TIP.entrance, scale), self.motion_level());
+        let level = self.motion_level();
+        let shown = Shown::enter(&self.gpu, surface, window, (TIP.entrance, scale), level).cascade(
+            &self.gpu,
+            &layout,
+            &self.look.palette,
+            level,
+        );
         let _ = self.gpu.commit();
         if activate {
             shown.window().activate();

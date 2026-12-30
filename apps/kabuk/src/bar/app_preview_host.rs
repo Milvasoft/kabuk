@@ -342,7 +342,7 @@ impl Shared {
                 })
             })
             .collect();
-        let shown = Shown::enter(&self.gpu, surface, window, (TIP.entrance, scale), level);
+        let shown = Shown::enter(&self.gpu, surface, window, (kabuk_ui::motion::PREVIEW, scale), level);
         let _ = self.gpu.commit();
         shown.window().show();
         let panel = (rect.w, rect.h);
