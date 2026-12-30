@@ -34,6 +34,33 @@ const DEBUG_CRASH_CODE: i32 = 99;
 /// held for a moment by someone looking at it.
 const LOCK_TRIES: u32 = 10;
 const LOCK_WAIT: std::time::Duration = std::time::Duration::from_millis(50);
+/// How many times a starting shell looks again at an instance lock whose shell is no
+/// longer recorded as running: a shell stopped and leaving, which Windows may take many
+/// seconds to end (one minute of looks).
+const LEAVING_TRIES: u32 = 1200;
+
+/// Looks again at a held instance lock (`lock`, then `acquire`, `wait` between looks)
+/// until it is free: for a moment while a shell is recorded as running (`shell_alive`),
+/// since the lock may be held for a moment by a restore or a check looking at it (found
+/// by a test: a shell restarted by its watchdog took that for another shell and undid the
+/// emergency stop meant for itself); for up to `LEAVING_TRIES` looks while none is, as a
+/// shell that was stopped still holds it until Windows has ended it (found by the user:
+/// the setup stopped the old Kabuk, whose leaving took many seconds, and the new one took
+/// it for a running shell and left the desktop without a shell).
+fn await_lock<L>(
+    mut lock: std::io::Result<Option<L>>,
+    mut acquire: impl FnMut() -> std::io::Result<Option<L>>,
+    mut shell_alive: impl FnMut() -> bool,
+    mut wait: impl FnMut(),
+) -> std::io::Result<Option<L>> {
+    let mut tries = 0;
+    while matches!(lock, Ok(None)) && tries < LEAVING_TRIES && (tries < LOCK_TRIES || !shell_alive()) {
+        wait();
+        lock = acquire();
+        tries += 1;
+    }
+    lock
+}
 
 pub fn main(options: Run) -> i32 {
     let Some(paths) = Paths::resolve(
@@ -58,7 +85,7 @@ pub fn main(options: Run) -> i32 {
     // Never two shells on one desk (asked for by the user): one of another state
     // directory gives way, and so does this one's own when it is started again.
     kabuk_win::takeover::take_desk_from_others(&paths);
-    let mut lock = sync::acquire_instance(&instance.shell_mutex());
+    let lock = sync::acquire_instance(&instance.shell_mutex());
     // Started while Kabuk ran (PLAN M19 U20): said once the bars are up.
     let mut took_over = options.took_over;
     if matches!(lock, Ok(None)) && kabuk_win::takeover::shell_running(&paths) {
@@ -66,15 +93,12 @@ pub fn main(options: Run) -> i32 {
         kabuk_win::takeover::give_way(&paths);
         took_over = true;
     }
-    // The lock may be held for a moment by a restore or a check looking at it (found by
-    // a test: a shell restarted by its watchdog took that for another shell and undid the
-    // emergency stop meant for itself).
-    let mut tries = 0;
-    while matches!(lock, Ok(None)) && tries < LOCK_TRIES {
-        std::thread::sleep(LOCK_WAIT);
-        lock = sync::acquire_instance(&instance.shell_mutex());
-        tries += 1;
-    }
+    let lock = await_lock(
+        lock,
+        || sync::acquire_instance(&instance.shell_mutex()),
+        || kabuk_win::takeover::shell_running(&paths),
+        || std::thread::sleep(LOCK_WAIT),
+    );
     let lock = match lock {
         Ok(Some(lock)) => lock,
         Ok(None) => {
@@ -407,5 +431,53 @@ fn debug_hide(options: &Run, state: &mut StateFile) {
                 Err(e) => tracing::error!(error = %e, "debug: could not record window; left visible"),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A lock held for `held` looks, then free.
+    fn freed_after(held: u32) -> impl FnMut() -> std::io::Result<Option<()>> {
+        let mut looks = 0;
+        move || {
+            looks += 1;
+            Ok((looks > held).then_some(()))
+        }
+    }
+
+    #[test]
+    fn a_shell_still_leaving_is_waited_for() {
+        // Found by the user: the setup stopped 1.0.29, whose leaving took many seconds
+        // after its pid was cleared, and 1.0.30 took its lock for a running shell and left.
+        let mut waits = 0;
+        let lock = await_lock(Ok(None), freed_after(LOCK_TRIES * 20), || false, || waits += 1);
+        assert!(matches!(lock, Ok(Some(()))));
+        assert_eq!(waits, LOCK_TRIES * 20 + 1);
+    }
+
+    #[test]
+    fn a_running_shell_is_waited_for_only_a_moment() {
+        let mut waits = 0;
+        let lock = await_lock(Ok(None), freed_after(u32::MAX), || true, || waits += 1);
+        assert!(matches!(lock, Ok(None)));
+        assert_eq!(waits, LOCK_TRIES);
+    }
+
+    #[test]
+    fn a_leaving_shell_is_not_waited_for_forever() {
+        let mut waits = 0;
+        let lock = await_lock(Ok(None), freed_after(u32::MAX), || false, || waits += 1);
+        assert!(matches!(lock, Ok(None)));
+        assert_eq!(waits, LEAVING_TRIES);
+    }
+
+    #[test]
+    fn a_free_lock_is_taken_at_once() {
+        let mut waits = 0;
+        let lock = await_lock(Ok(Some(())), freed_after(u32::MAX), || true, || waits += 1);
+        assert!(matches!(lock, Ok(Some(()))));
+        assert_eq!(waits, 0);
     }
 }
