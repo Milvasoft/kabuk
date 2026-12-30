@@ -192,8 +192,10 @@ impl Shared {
         let level = self.motion_level();
         let Some(l) = self.launcher.as_mut() else { return };
         // It enters; it leaves at once, so the keyboard goes back where it was (D33).
-        if let Some(s) = &l.surface {
+        if let Some(s) = l.surface.as_mut() {
+            super::motion_host::grow_from_mouse(s, &l.window, l.scale);
             super::motion_host::play_entrance(&self.gpu, s, (kabuk_ui::motion::MENU, l.scale), level);
+            super::motion_host::cascade(&self.gpu, s, &l.layout, &self.look.palette, l.scale, level);
             let _ = self.gpu.commit();
         }
         if activate {
@@ -674,12 +676,20 @@ impl Shared {
     /// Starts the settings app next to this program, on this instance's configuration
     /// and state, and lets it come to the front (it shows its open window if it runs).
     pub(super) fn open_settings(&self) -> std::io::Result<()> {
+        self.open_settings_at(None)
+    }
+
+    /// [`Shared::open_settings`] at `page`.
+    pub(super) fn open_settings_at(&self, page: Option<&str>) -> std::io::Result<()> {
         let exe = std::env::current_exe()?.with_file_name(SETTINGS_EXE);
         let state_dir = self.state.path().parent().map(std::path::Path::to_path_buf);
         let mut cmd = std::process::Command::new(&exe);
         cmd.arg("--config").arg(&self.config_file);
         if let Some(dir) = state_dir {
             cmd.arg("--state-dir").arg(dir);
+        }
+        if let Some(page) = page {
+            cmd.arg("--module").arg(page);
         }
         let child = cmd.spawn()?;
         kabuk_win::process::allow_foreground(child.id());

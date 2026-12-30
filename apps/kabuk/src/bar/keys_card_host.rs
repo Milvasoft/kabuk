@@ -1,6 +1,7 @@
 //! The shortcut card on the bar thread (`bar::keys_card`, DECISIONS D61): in the middle
-//! of the monitor the user works on, opened by its shortcut, and once on Kabuk's first
-//! start as a greeting; any key, a click or another window closes it.
+//! of the monitor the user works on, opened by its shortcut; any key, a click or another
+//! window closes it. On Kabuk's first start it greets the user where the introduction
+//! (D116) cannot be opened.
 
 use std::time::Duration;
 
@@ -17,6 +18,8 @@ use crate::bar::keys_card;
 const CARD_CLASS: &str = "Kabuk.KeysCard";
 /// The card's shortcuts take these hotkey ids (the grid's start at 400).
 const HOTKEY_FIRST: i32 = 500;
+/// The introduction's page in the settings window.
+const INTRODUCTION: &str = "welcome";
 /// The file in the state folder that says the user was greeted.
 const GREETED_FILE: &str = "greeted";
 /// How long after Kabuk's first start the greeting comes (the bars are up by then).
@@ -98,7 +101,13 @@ impl Shared {
 
     pub(super) fn greeting_due(&mut self) {
         self.kill(timer::GREETING);
-        self.open_keys_card(true, true);
+        match self.open_settings_at(Some(INTRODUCTION)) {
+            Ok(()) => tracing::info!("introduction opened"),
+            Err(e) => {
+                tracing::warn!(error = %e, "introduction not opened; the shortcut card greets");
+                self.open_keys_card(true, true);
+            }
+        }
     }
 
     pub(super) fn close_keys_card(&mut self) {
@@ -149,7 +158,13 @@ impl Shared {
                 tracing::warn!(error = %e, "keys card not drawn");
             }
         }
-        let shown = Shown::enter(&self.gpu, surface, window, (TIP.entrance, scale), self.motion_level());
+        let level = self.motion_level();
+        let shown = Shown::enter(&self.gpu, surface, window, (TIP.entrance, scale), level).cascade(
+            &self.gpu,
+            &layout,
+            &self.look.palette,
+            level,
+        );
         let _ = self.gpu.commit();
         if activate {
             shown.window().activate();
