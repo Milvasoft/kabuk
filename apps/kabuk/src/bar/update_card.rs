@@ -81,11 +81,12 @@ fn button(a: Answer, hovered: bool, i18n: &I18n, text_scale: f32) -> Node {
         .hit(HIT, a as u32)
 }
 
-/// The title and the line under it, for `version` over the running `current`.
-pub fn words(version: &str, current: &str, i18n: &I18n) -> (String, String) {
+/// The title and the line under it, for `version`. The line is short: a notice does not
+/// wrap, and Konsol's letters are wide.
+pub fn words(version: &str, i18n: &I18n) -> (String, String) {
     (
         i18n.tr_args("update-out", &[("value", version.to_string().into())]),
-        i18n.tr_args("update-ask", &[("value", current.to_string().into())]),
+        i18n.tr("update-ask"),
     )
 }
 
@@ -153,8 +154,8 @@ mod tests {
             let s = NotifyStyle::of(look);
             for lang in [Lang::Tr, Lang::En] {
                 let i18n = I18n::new(lang);
-                let said = words("1.0.30", "1.0.29", &i18n);
-                assert!(said.0.contains("1.0.30") && said.1.contains("1.0.29"), "{said:?}");
+                let said = words("1.0.30", &i18n);
+                assert!(said.0.contains("1.0.30"), "{said:?}");
                 for scale in [1.0, 1.15, 1.5] {
                     let l = layout(&view(&said, None, &s, scale, &i18n), Point::default(), &Wide);
                     let hits: Vec<_> = l.hits.iter().filter(|(_, h)| h.module == HIT).collect();

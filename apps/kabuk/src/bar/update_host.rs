@@ -170,7 +170,7 @@ impl Shared {
         };
         self.close_update_card();
         self.update_timer(self.update_memory().next(now()));
-        let words = update_card::words(&newer.version, CURRENT, &self.i18n);
+        let words = update_card::words(&newer.version, &self.i18n);
         let layout = self.update_card_layout(&newer, None);
         let Some((bar, monitor, space)) = self.notice_monitor() else {
             return;
@@ -205,7 +205,7 @@ impl Shared {
     /// Tells screen readers its answers (D97).
     fn tell_update_card(&self) {
         let Some(c) = &self.updates.card else { return };
-        let (title, _) = update_card::words(&c.newer.version, CURRENT, &self.i18n);
+        let (title, _) = update_card::words(&c.newer.version, &self.i18n);
         super::access_host::tell_panel(
             &c.shown,
             &title,
@@ -217,7 +217,7 @@ impl Shared {
     }
 
     fn update_card_layout(&self, newer: &Newer, hovered: Option<Answer>) -> Layout {
-        let words = update_card::words(&newer.version, CURRENT, &self.i18n);
+        let words = update_card::words(&newer.version, &self.i18n);
         let style = NotifyStyle::of(self.look.style.look);
         let node = update_card::view(&words, hovered, &style, self.look.style.text_scale, &self.i18n);
         kabuk_ui::node::layout(&node, Point::default(), &self.gpu.text)

@@ -8,7 +8,8 @@
 //! with `--apps <n>` and `--tray <n> --tray-more <n>` placeholder app and tray icons (squares);
 //! with `--drawer <n>` that many files in the drawer, `--drawer-panel <n>` its panel and
 //! `--drawer-held <n>` the card of files dragged out; with `--volume-panel <percent>` (or `menu`) the volume panel; with `--power-menu` the
-//! power menu; with `--quick-panel` the quick settings panel.
+//! power menu; with `--quick-panel` the quick settings panel; with `--update-card` the
+//! question about a newer Kabuk.
 
 use kabuk::bar::geometry::{self, BarSize};
 use kabuk::bar::style::Style;
@@ -195,7 +196,13 @@ fn main() {
                 Some(kabuk::bar::drawer_motion::held(&item(0), n, 1.0, tip, &DRAWER))
             })
     };
-    if let Some(node) = notice.or(volume).or(panel).or(power).or(quick).or(drawer) {
+    let update = std::env::args().any(|a| a == "--update-card").then(|| {
+        use kabuk::bar::update_card::{view, words, Answer};
+        let i18n = I18n::new(Lang::Tr);
+        let style = kabuk::notify::style::NotifyStyle::of(look);
+        view(&words("1.0.30", &i18n), Some(Answer::Later), &style, 1.0, &i18n)
+    });
+    if let Some(node) = update.or(notice).or(volume).or(panel).or(power).or(quick).or(drawer) {
         let l = kabuk_ui::node::layout(&node, kabuk_ui::geom::Point::default(), &gpu.text);
         let w = (l.size.w * scale.0).ceil() as u32;
         let hgt = (l.size.h * scale.0).ceil() as u32;
