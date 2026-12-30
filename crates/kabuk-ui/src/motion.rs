@@ -55,6 +55,25 @@ pub fn ease_out(from: f32, to: f32, seconds: f32) -> Cubic {
     }
 }
 
+/// [`ease_out`] that goes past `to` and comes back to it (the "back" ease): `spring` 0 is
+/// the plain ease-out, and [`overshoot`] says how far past it goes. One cubic, so the
+/// compositor plays it in a single segment.
+pub fn ease_back(from: f32, to: f32, seconds: f32, spring: f32) -> Cubic {
+    let d = to - from;
+    let s = seconds.max(f32::EPSILON);
+    Cubic {
+        constant: from,
+        linear: (3.0 + spring) * d / s,
+        quadratic: -(3.0 + 2.0 * spring) * d / (s * s),
+        cubic: (1.0 + spring) * d / (s * s * s),
+    }
+}
+
+/// How far past its end [`ease_back`] goes, as a share of the whole way.
+pub fn overshoot(spring: f32) -> f32 {
+    4.0 * spring.powi(3) / (27.0 * (1.0 + spring).powi(2))
+}
+
 /// What a surface looks like at a moment: its opacity, its scale about its centre and
 /// how far below its place it is (DIPs; negative is above).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,12 +91,14 @@ impl Pose {
     };
 }
 
-/// A move from one pose to another; `seconds` 0 is a jump.
+/// A move from one pose to another; `seconds` 0 is a jump. With a `spring` its size and
+/// place go a little past the end and settle back ([`ease_back`]); its opacity never does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transition {
     pub from: Pose,
     pub to: Pose,
     pub seconds: f32,
+    pub spring: f32,
 }
 
 impl Transition {
@@ -86,11 +107,11 @@ impl Transition {
     }
 
     pub fn scale(&self) -> Cubic {
-        ease_out(self.from.scale, self.to.scale, self.seconds)
+        ease_back(self.from.scale, self.to.scale, self.seconds, self.spring)
     }
 
     pub fn y(&self) -> Cubic {
-        ease_out(self.from.y, self.to.y, self.seconds)
+        ease_back(self.from.y, self.to.y, self.seconds, self.spring)
     }
 
     /// The pose `t` seconds after the start; the end pose from `seconds` on.
@@ -111,12 +132,18 @@ impl Transition {
     }
 }
 
-/// How a kind of surface comes and goes: the pose it is hidden in and the time it takes.
+/// How a kind of surface comes and goes: the pose it is hidden in, the time it takes to
+/// come and how much it springs into place. It goes in [`LEAVE_SHARE`] of the time, without
+/// a spring.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Entrance {
     pub hidden: Pose,
     pub seconds: f32,
+    pub spring: f32,
 }
+
+/// What is on its way out is no longer looked at: it takes this share of the time it came in.
+pub const LEAVE_SHARE: f32 = 0.6;
 
 impl Entrance {
     /// The hidden pose and time at `level`: opacity only when reduced, nothing when off.
@@ -135,34 +162,56 @@ impl Entrance {
     }
 
     /// The room (DIPs above, below) the surface's window needs besides its content, so
-    /// the slide is not cut off by the window's edge.
+    /// neither the slide nor its spring past the end is cut off by the window's edge.
     pub fn room(&self) -> (f32, f32) {
         let y = self.hidden.y;
-        (y.min(0.0).abs(), y.max(0.0))
+        let past = (y.abs() * overshoot(self.spring)).ceil();
+        if y < 0.0 {
+            (-y, past)
+        } else {
+            (past, y)
+        }
     }
 }
 
-// The design's motion rule ("Hareket ve geçişler"): 120-220 ms, an easing curve without
-// a bounce; the launcher fades in growing slightly, a notice slides in 8 px.
+// Kabuk's motion rule (DECISIONS D116): what the user opened moves enough to be seen, in
+// 200-420 ms, and is ready to use from its first frame; what goes, goes sooner. Only small
+// things and what slides in from an edge spring past their end. (The design page's own rule,
+// 120-220 ms and nothing over 8 px, was too quiet: a user saw no motion at all.)
 
 /// A change of look, mode or active workspace blends the old picture into the new one
 /// ("mod değişimi yumuşak bir geçişle olur"; the design's `.ws` changes in .25 s, kept
-/// within the rule's 220 ms), in seconds.
+/// a little under it), in seconds.
 pub const BLEND: f32 = 0.22;
 
-/// Other programs' windows moving to new places (ARCHITECTURE §7: the overlay goes after
-/// 150-200 ms), in seconds.
-pub const WINDOW_MOVE: f32 = 0.2;
+/// Other programs' windows moving to new places (ARCHITECTURE §7), in seconds.
+pub const WINDOW_MOVE: f32 = 0.28;
 /// A window pouring into its icon on the bar or back out (the genie, seconds): about
 /// as long as macOS's.
 pub const WINDOW_GENIE: f32 = 0.45;
 
 /// An auto-hiding bar sliding onto the screen or off it (seconds), as quick as a menu.
-pub const BAR_SLIDE: f32 = 0.18;
+pub const BAR_SLIDE: f32 = 0.24;
 
-/// The overview's windows flying from their places into their cells and back (seconds),
-/// the longest the motion rule allows.
-pub const OVERVIEW_FLY: f32 = 0.22;
+/// A bar or dock that was just made comes in from its edge over this time (seconds).
+pub const BAR_ENTER: f32 = 0.42;
+
+/// How a bar or dock comes in: from `away` (DIPs; negative is up) towards its place; one at
+/// the side of the monitor (`away` 0) fades in.
+pub fn bar_entrance(away: f32) -> Entrance {
+    Entrance {
+        hidden: Pose {
+            opacity: 0.0,
+            scale: 1.0,
+            y: away,
+        },
+        seconds: BAR_ENTER,
+        spring: 0.0,
+    }
+}
+
+/// The overview's windows flying from their places into their cells and back (seconds).
+pub const OVERVIEW_FLY: f32 = 0.32;
 
 /// The overview's sheet: it fades in without growing, so the windows' live pictures flying
 /// over it stay where they are drawn.
@@ -173,19 +222,21 @@ pub const OVERVIEW: Entrance = Entrance {
         y: 0.0,
     },
     seconds: OVERVIEW_FLY,
+    spring: 0.0,
 };
 
 /// How far a notice slides (DIPs).
-pub const NOTICE_SLIDE: f32 = 8.0;
+pub const NOTICE_SLIDE: f32 = 30.0;
 
-/// A notice at the top of the screen: it slides down into place.
+/// A notice at the top of the screen: it slides down into place, springing a little.
 pub const NOTICE: Entrance = Entrance {
     hidden: Pose {
         opacity: 0.0,
         scale: 1.0,
         y: -NOTICE_SLIDE,
     },
-    seconds: 0.22,
+    seconds: 0.38,
+    spring: 1.2,
 };
 
 /// The volume OSD at the bottom: it slides up into place.
@@ -197,26 +248,77 @@ pub const OSD: Entrance = Entrance {
     ..NOTICE
 };
 
-/// The launcher, menus, panels and tooltips: they fade in growing slightly, from
-/// `tileIn`'s `scale(.985)`.
+/// The launcher, menus, panels and tooltips: they grow out of where they were opened
+/// ([`pivot`]) as they fade in. No spring: the window is as large as its content, and what
+/// goes past it would be cut off.
 pub const MENU: Entrance = Entrance {
+    hidden: Pose {
+        opacity: 0.0,
+        scale: 0.9,
+        y: 0.0,
+    },
+    seconds: 0.26,
+    spring: 0.0,
+};
+
+/// A popup with live pictures of windows over it, which Windows draws and which do not grow
+/// with it: `tileIn`'s `scale(.985)`, too little for the two to come apart.
+pub const PREVIEW: Entrance = Entrance {
     hidden: Pose {
         opacity: 0.0,
         scale: 0.985,
         y: 0.0,
     },
-    seconds: 0.18,
+    seconds: 0.2,
+    spring: 0.0,
 };
+
+/// The light under the mouse on the bar: it grows to its part's size, a little past it.
+pub const LIGHT: Entrance = Entrance {
+    hidden: Pose {
+        opacity: 0.0,
+        scale: 0.7,
+        y: 0.0,
+    },
+    seconds: 0.28,
+    spring: 1.6,
+};
+/// The size of the light while its part is pressed.
+pub const LIGHT_PRESSED: f32 = 0.86;
+/// How strong the light is, at rest and pressed (of the text's colour).
+pub const LIGHT_OPACITY: f32 = 0.11;
+pub const LIGHT_OPACITY_PRESSED: f32 = 0.2;
+
+/// How near to a popup's border (DIPs) the mouse has to be for the popup to grow from it.
+pub const PIVOT_NEAR: f32 = 120.0;
+
+/// Where in a popup of `w` by `h` it grows from, as shares of its size: the point of its
+/// border nearest to the mouse at (`x`, `y`) (from the popup's corner), so a menu comes out
+/// of the button it belongs to; the middle when the mouse is not `near`.
+pub fn pivot((w, h): (f32, f32), (x, y): (f32, f32), near: f32) -> (f32, f32) {
+    const MIDDLE: (f32, f32) = (0.5, 0.5);
+    if w <= 0.0 || h <= 0.0 {
+        return MIDDLE;
+    }
+    let (cx, cy) = (x.clamp(0.0, w), y.clamp(0.0, h));
+    let out = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
+    let deep = cx.min(w - cx).min(cy).min(h - cy);
+    if out > near || deep > near {
+        return MIDDLE;
+    }
+    (cx / w, cy / h)
+}
 
 /// The grid of every app (DECISIONS D56): its icons come in from a little larger as they
 /// fade in, as macOS's Launchpad, and go back out the same way.
 pub const APP_GRID: Entrance = Entrance {
     hidden: Pose {
         opacity: 0.0,
-        scale: 1.06,
+        scale: 1.14,
         y: 0.0,
     },
-    seconds: 0.22,
+    seconds: 0.32,
+    spring: 0.0,
 };
 
 /// The app grid's blurred wallpaper under it: it only fades.
@@ -231,7 +333,7 @@ pub const APP_GRID_BACKDROP: Entrance = Entrance {
 
 /// A page of the app grid sliding in from the side, or back when a swipe falls short
 /// (seconds).
-pub const PAGE_SLIDE: f32 = 0.22;
+pub const PAGE_SLIDE: f32 = 0.32;
 
 /// A value following its target on a damped spring, stepped frame by frame: retargeted
 /// on the way it keeps its speed, so a change of mind bends the motion instead of
@@ -305,6 +407,7 @@ impl Motion {
                 from: pose,
                 to: pose,
                 seconds: 0.0,
+                spring: 0.0,
             },
             started: now,
         }
@@ -329,6 +432,11 @@ impl Motion {
     /// the opacity's way (0 to 1) already behind, so a half-faded surface fades back in
     /// half the time; a change of scale or place alone takes the whole time.
     pub fn towards(&mut self, to: Pose, seconds: f32, now: Instant) -> Transition {
+        self.springing(to, seconds, 0.0, now)
+    }
+
+    /// [`Motion::towards`] with a `spring` past the end.
+    pub fn springing(&mut self, to: Pose, seconds: f32, spring: f32, now: Instant) -> Transition {
         let from = self.pose(now);
         let share = if from.opacity != to.opacity {
             (to.opacity - from.opacity).abs().min(1.0)
@@ -341,6 +449,7 @@ impl Motion {
             from,
             to,
             seconds: seconds * share,
+            spring,
         };
         self.last = t;
         self.started = now;
@@ -350,8 +459,10 @@ impl Motion {
 
 #[cfg(test)]
 mod tests {
-    //! Edge cases: the ease lands exactly on its end without overshoot, a zero time is a
-    //! jump, a reversed animation starts where the other stopped, and the levels.
+    //! Edge cases: the ease lands exactly on its end without overshoot, the springing one
+    //! goes as far past it as said and lands too, a zero time is a jump, a reversed
+    //! animation starts where the other stopped, a popup away from the mouse grows from its
+    //! middle, and the levels.
     use super::*;
 
     const HIDDEN: Pose = Pose {
@@ -418,11 +529,50 @@ mod tests {
     }
 
     #[test]
+    fn a_spring_ease_goes_as_far_past_its_end_as_it_says_and_lands() {
+        assert_eq!(ease_back(3.0, 9.0, 0.4, 0.0), ease_out(3.0, 9.0, 0.4));
+        assert_eq!(overshoot(0.0), 0.0);
+        for (from, to, spring) in [(-30.0, 0.0, 1.2), (0.7, 1.0, 1.6), (4.0, -2.0, 0.5)] {
+            let c = ease_back(from, to, 0.4, spring);
+            let way: f32 = to - from;
+            assert!(close(c.at(0.0), from));
+            assert!((c.at(0.4) - to).abs() < 1e-3, "{from}→{to}: {}", c.at(0.4));
+            let past = (0..=400)
+                .map(|i| (c.at(i as f32 / 1000.0) - to) / way)
+                .fold(f32::MIN, f32::max);
+            assert!((past - overshoot(spring)).abs() < 1e-3, "{past} past, spring {spring}");
+        }
+        // Only size and place spring: an opacity over 1 means nothing.
+        let t = Transition {
+            from: HIDDEN,
+            to: Pose::SHOWN,
+            seconds: 0.4,
+            spring: 1.6,
+        };
+        assert!((0..=400).all(|i| t.at(i as f32 / 1000.0).opacity <= 1.0 + 1e-5));
+        assert!((0..=400).any(|i| t.at(i as f32 / 1000.0).scale > 1.0));
+    }
+
+    #[test]
+    fn a_popup_grows_from_the_mouse_beside_it_or_from_its_middle() {
+        let size = (200.0, 100.0);
+        // The button above it, the menu at the mouse, a bar at its left.
+        assert_eq!(pivot(size, (50.0, -20.0), 120.0), (0.25, 0.0));
+        assert_eq!(pivot(size, (0.0, 0.0), 120.0), (0.0, 0.0));
+        assert_eq!(pivot(size, (-30.0, 50.0), 120.0), (0.0, 0.5));
+        // Opened with a key while the mouse is elsewhere, or deep inside a large card.
+        assert_eq!(pivot(size, (900.0, 50.0), 120.0), (0.5, 0.5));
+        assert_eq!(pivot((800.0, 600.0), (380.0, 290.0), 120.0), (0.5, 0.5));
+        assert_eq!(pivot((0.0, 0.0), (5.0, 5.0), 120.0), (0.5, 0.5));
+    }
+
+    #[test]
     fn a_transition_holds_its_end_and_a_zero_time_jumps() {
         let t = Transition {
             from: HIDDEN,
             to: Pose::SHOWN,
             seconds: 0.3,
+            spring: 0.0,
         };
         assert_eq!(t.at(-1.0), HIDDEN);
         assert_eq!(t.at(0.3), Pose::SHOWN);
@@ -457,32 +607,35 @@ mod tests {
     }
 
     #[test]
-    fn the_presets_follow_the_design_rule() {
-        for e in [NOTICE, OSD, MENU] {
-            assert!((0.12..=0.22).contains(&e.seconds), "{e:?}");
-            assert!((0.12..=0.22).contains(&WINDOW_MOVE) && (0.12..=0.22).contains(&BLEND));
+    fn the_presets_follow_the_motion_rule() {
+        for e in [NOTICE, OSD, MENU, PREVIEW, LIGHT, bar_entrance(-40.0)] {
+            assert!((0.2..=0.42).contains(&e.seconds), "{e:?}");
             assert_eq!(e.hidden.opacity, 0.0);
+        }
+        for s in [WINDOW_MOVE, BLEND, BAR_SLIDE, OVERVIEW_FLY] {
+            assert!((0.2..=0.42).contains(&s), "{s}");
         }
         // A notice above slides down, the OSD below slides up; the launcher grows.
         const { assert!(NOTICE.hidden.y < 0.0 && OSD.hidden.y > 0.0) };
         assert_eq!(NOTICE.hidden.y.abs(), NOTICE_SLIDE);
         const { assert!(MENU.hidden.scale < 1.0 && MENU.hidden.y == 0.0) };
-        // Room on the side it slides in from, none for the launcher.
-        assert_eq!(NOTICE.room(), (NOTICE_SLIDE, 0.0));
-        assert_eq!(OSD.room(), (0.0, NOTICE_SLIDE));
-        assert_eq!(MENU.room(), (0.0, 0.0));
+        // Room on the side it slides in from and for the spring on the other; none for the
+        // launcher, which therefore does not spring.
+        assert_eq!(NOTICE.room(), (NOTICE_SLIDE, 2.0));
+        assert_eq!(OSD.room(), (2.0, NOTICE_SLIDE));
+        assert_eq!((MENU.room(), MENU.spring), ((0.0, 0.0), 0.0));
     }
 
     /// The app grid follows the rule too: its icons shrink into place as they fade in
     /// (macOS's Launchpad), its wallpaper only fades, and its pages slide as quickly.
     #[test]
-    fn the_app_grid_follows_the_design_rule() {
+    fn the_app_grid_follows_the_motion_rule() {
         for e in [APP_GRID, APP_GRID_BACKDROP] {
-            assert!((0.12..=0.22).contains(&e.seconds), "{e:?}");
+            assert!((0.2..=0.42).contains(&e.seconds), "{e:?}");
             assert_eq!(e.hidden.opacity, 0.0);
             assert_eq!(e.room(), (0.0, 0.0));
         }
-        assert!((0.12..=0.22).contains(&PAGE_SLIDE));
+        assert!((0.2..=0.42).contains(&PAGE_SLIDE));
         const { assert!(APP_GRID.hidden.scale > 1.0 && APP_GRID_BACKDROP.hidden.scale == 1.0) };
     }
 
@@ -491,6 +644,7 @@ mod tests {
         let e = Entrance {
             hidden: HIDDEN,
             seconds: 0.3,
+            spring: 0.0,
         };
         assert_eq!(e.at(Level::Full), (HIDDEN, 0.3));
         let (pose, s) = e.at(Level::Reduced);

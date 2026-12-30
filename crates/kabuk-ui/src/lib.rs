@@ -2,6 +2,7 @@
 //! Direct2D/DirectWrite/DirectComposition renderer (Windows).
 
 pub mod access;
+pub mod cascade;
 pub mod cursors;
 pub mod geom;
 pub mod icons;
