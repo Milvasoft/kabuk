@@ -1165,6 +1165,22 @@ fn px_rect(r: kabuk_core::state::Rect) -> PxRect {
 }
 
 impl BarManager {
+    /// An emergency stop: only what gives Windows its desktop back ends here, the tray
+    /// icons, the space the bars hold and the animated wallpaper's player; the rest goes
+    /// with the process. Ending every part took more than the second an emergency stop
+    /// gives, so the shell was always ended from outside half way, and Windows then took
+    /// many seconds to let it go (found by the user: the setup's new Kabuk found the old
+    /// one still leaving and gave up).
+    pub fn leave_now(self) {
+        if let Ok(mut s) = self.shared.try_borrow_mut() {
+            drop(s.tray_host.take());
+            drop(s.dock.take());
+            drop(std::mem::take(&mut s.bars));
+            s.wallpaper.end_player();
+        }
+        std::mem::forget(self);
+    }
+
     pub fn new(
         config: Config,
         config_file: PathBuf,
@@ -3085,6 +3101,7 @@ impl Shared {
         }
         tracing::warn!(owner = ?owner, "another shell has the desk; this one leaves");
         let instance = kabuk_core::instance::Instance::for_state_dir(&own);
+        crate::run::mark_own_stop();
         match kabuk_win::sync::NamedEvent::create_or_open(&instance.emergency_event()) {
             Ok(e) => {
                 if let Err(err) = e.set() {

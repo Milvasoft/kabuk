@@ -71,6 +71,28 @@ fn bars_settle_once_and_reserve_their_strip() {
     );
 }
 
+#[test]
+fn a_shell_with_its_bars_leaves_by_itself_on_an_emergency_stop() {
+    // Found by the user: ending the bars took more than the second an emergency stop
+    // gives, so the shell was ended from outside half way and Windows let it go many
+    // seconds later; the setup's new Kabuk found it still there and gave up.
+    let before = work_areas();
+    let sandbox = Sandbox::new();
+    let mut shell = sandbox.shell_with_bar_logging(&[], "info");
+    assert!(wait_until(STARTUP_TIMEOUT, || reserved(&before)).is_some());
+
+    assert_eq!(sandbox.restore().0, 0);
+    let status = shell.wait_exit(Duration::from_secs(5)).expect("shell stopped");
+    assert_eq!(status.code(), Some(kabuk_core::instance::exit::EMERGENCY));
+    // Only a shell that came to its own end says so; one ended from outside cannot.
+    assert_eq!(
+        sandbox.log_lines("shell stopped"),
+        1,
+        "the shell was ended from outside"
+    );
+    assert!(wait_until(Duration::from_secs(5), || restored(&before)).is_some());
+}
+
 /// The window of class `class` of Kabuk `pid` on Monitor 1 (main).
 fn primary_window_of(class: &str, pid: u32) -> kabuk_win::window::Hwnd {
     let primary = kabuk_win::shell::monitors().into_iter().find(|m| m.primary).unwrap();

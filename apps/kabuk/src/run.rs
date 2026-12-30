@@ -39,6 +39,26 @@ const LOCK_WAIT: std::time::Duration = std::time::Duration::from_millis(50);
 /// seconds to end (one minute of looks).
 const LEAVING_TRIES: u32 = 1200;
 
+/// Set when this shell asked for its own emergency stop (its hotkey, `kabuk msg restore`,
+/// another shell taking the desk), not the watchdog or `kabuk --restore`.
+static OWN_STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Notes that this shell asks for its own emergency stop, before setting the event.
+pub fn mark_own_stop() {
+    OWN_STOP.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Whether the shell leaving with `code` restores the desktop itself. After an emergency
+/// stop the watchdog (`watchdog_runs`) or `kabuk --restore` restores it once the shell is
+/// gone, and gives the shell a second only: its own restore (two seconds with the
+/// wallpaper and the cursors) kept it past that, to be ended from outside half way, and
+/// Windows then took many seconds to let it go (found by the user: the setup's new Kabuk
+/// found the old one still leaving). Only a shell that stopped itself with no watchdog
+/// has nobody else to restore.
+fn restores_itself(code: i32, watchdog_runs: impl FnOnce() -> bool) -> bool {
+    code != exit::EMERGENCY || (OWN_STOP.load(std::sync::atomic::Ordering::SeqCst) && !watchdog_runs())
+}
+
 /// Looks again at a held instance lock (`lock`, then `acquire`, `wait` between looks)
 /// until it is free: for a moment while a shell is recorded as running (`shell_alive`),
 /// since the lock may be held for a moment by a restore or a check looking at it (found
@@ -156,6 +176,7 @@ pub fn main(options: Run) -> i32 {
     let window = match MessageWindow::new(WINDOW_CLASS, instance.id(), move |m| {
         if m.id == MSG_HOTKEY && m.wparam == EMERGENCY_HOTKEY_ID as usize {
             tracing::warn!("emergency hotkey pressed");
+            mark_own_stop();
             if let Err(e) = handler_event.set() {
                 tracing::error!(error = %e, "could not signal the emergency stop");
             }
@@ -341,17 +362,40 @@ pub fn main(options: Run) -> i32 {
     };
     // No more commands; then the window manager, so it does not react to the restore; the bars:
     // removing their AppBars gives the space back before work areas are restored.
+    // Each step says how long it took: a stop that kept the shell for many seconds left
+    // no trace of where (found by the user: the setup's new shell found the old one still
+    // leaving).
+    let stopping = Instant::now();
+    let step = |what: &str, since: Instant| {
+        tracing::info!(what, ms = since.elapsed().as_millis() as u64, "stopping");
+        Instant::now()
+    };
     drop(commands);
+    let at = step("commands", stopping);
     drop(manager);
-    drop(bars);
+    let at = step("window manager", at);
+    match bars {
+        // Within the second an emergency stop gives (EMERGENCY_GRACE).
+        Some(b) if code == exit::EMERGENCY => b.leave_now(),
+        b => drop(b),
+    }
+    let at = step("bars", at);
     drop(window);
     drop(state);
-    restore::restore_file(&paths.state_file());
+    let at = if restores_itself(code, || {
+        matches!(sync::acquire_instance(&instance.watchdog_mutex()), Ok(None))
+    }) {
+        restore::restore_file(&paths.state_file());
+        step("restore", at)
+    } else {
+        at
+    };
     if code == exit::EMERGENCY {
         restore::close_capture();
+        step("screen capture", at);
     }
     drop(lock);
-    tracing::info!(code, "stopped");
+    tracing::info!(code, ms = stopping.elapsed().as_millis() as u64, "shell stopped");
     code
 }
 
@@ -471,6 +515,17 @@ mod tests {
         let lock = await_lock(Ok(None), freed_after(u32::MAX), || false, || waits += 1);
         assert!(matches!(lock, Ok(None)));
         assert_eq!(waits, LEAVING_TRIES);
+    }
+
+    #[test]
+    fn only_a_shell_that_stopped_itself_alone_restores_after_an_emergency() {
+        // One test: the flag is the process's own.
+        assert!(restores_itself(exit::OK, || panic!("not asked")));
+        assert!(!restores_itself(exit::EMERGENCY, || false), "asked by --restore");
+        mark_own_stop();
+        assert!(restores_itself(exit::EMERGENCY, || false), "its own hotkey, alone");
+        assert!(!restores_itself(exit::EMERGENCY, || true), "the watchdog restores");
+        OWN_STOP.store(false, std::sync::atomic::Ordering::SeqCst);
     }
 
     #[test]

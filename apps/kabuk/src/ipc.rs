@@ -149,6 +149,7 @@ fn handle(line: &str, t: &Targets) -> Reply {
                 line: Response::done().line(),
                 // After the answer: the stop ends this process.
                 after: Some(Box::new(move || {
+                    crate::run::mark_own_stop();
                     match kabuk_win::sync::NamedEvent::create_or_open(&event).and_then(|e| e.set()) {
                         Ok(()) => tracing::warn!("emergency stop requested over the command pipe"),
                         Err(e) => tracing::error!(error = %e, "could not signal the emergency stop"),

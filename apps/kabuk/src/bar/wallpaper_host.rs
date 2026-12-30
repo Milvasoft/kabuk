@@ -81,6 +81,13 @@ pub(super) struct WallpaperState {
     drift_bump: usize,
 }
 
+impl WallpaperState {
+    /// Ends the animated wallpaper's player, if one runs.
+    pub(super) fn end_player(&mut self) {
+        drop(self.player.take());
+    }
+}
+
 /// Minutes since 1970, the drift's clock.
 fn minutes_now() -> u64 {
     std::time::SystemTime::now()
