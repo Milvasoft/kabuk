@@ -784,12 +784,12 @@ async function main() {
   await page.click(`[data-rule-drop="0"]`); await settled();
   check(!/rules\.rule/.test(toml()), "rule: the last removed");
 
-  // Text expansion (PLAN M25): the switches, a snippet added with a part put in at the
+  // Text expansion (PLAN M25): the switch, a snippet added with a part put in at the
   // caret, one that has a trigger already refused, edited, removed.
   await go("expansion");
   await page.click(`[data-tgl="expansion.enabled"]`); await settled();
-  await page.click(`[data-tgl="expansion.import_espanso"]`); await settled();
-  check(/\[expansion\][^[]*enabled = true/.test(toml()) && /import_espanso = true/.test(toml()), "expansion: both switches written");
+  check(/\[expansion\][^[]*enabled = true/.test(toml()), "expansion: the switch written");
+  check(!(await page.locator(`[data-tgl="expansion.import_espanso"]`).count()), "expansion: no espanso switch");
   const snippetsIn = () => toml().split("[[expansion.snippet]]").slice(1);
   await page.click("[data-snippet-new]"); await settled();
   check(await page.locator("[data-snippet-save]").isDisabled(), "snippet: an empty one cannot be saved");

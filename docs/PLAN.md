@@ -658,7 +658,7 @@ Typed abbreviations become longer text anywhere in Windows, in the manner of esp
 
 **Decided (DECISIONS D115):**
 - Keys are watched by the keyboard hook Kabuk already has, which takes none of them; `ToUnicodeEx` says what they write. Short text is typed with `SendInput`, longer text pasted and the clipboard put back.
-- espanso's code is not taken; its match files are read when asked for (off by default).
+- espanso's code is not taken. Its match files were read when asked for, until the user had the import taken out (D122).
 - Snippets live in `kabuk.toml`. First come the date, the time, the clipboard and the caret's place.
 - Nothing in password fields, in programs with higher rights and on the lock screen; game mode turns it off with the hook.
 
@@ -669,7 +669,6 @@ Typed abbreviations become longer text anywhere in Windows, in the manner of esp
 - [ ] Typed text is expanded in Notepad, a browser, a terminal and Office. *The keys sent are tested as a list (`short_text_is_typed_over_the_trigger`, `long_text_is_pasted`, `the_caret_goes_back_over_what_follows_it`); not tried in the programs.*
 - [ ] The clipboard is as it was after a paste. *`a_paste_borrows_the_clipboard_and_gives_it_back`, `what_was_copied_after_a_paste_stays`, `a_clipboard_that_could_not_be_put_back_is_not_used`, with a clipboard of the tests' own; not tried with the real one.*
 - [ ] Nothing is typed into a password field, nor into a program with higher rights. *`text_goes_only_where_no_password_does`, `nothing_is_done_where_text_must_not_go`; not tried with real password fields (Windows' own, Chrome, Edge, Firefox).*
-- [x] espanso's files are read, and what Kabuk does not do is skipped and told. *`plain_matches_are_read`, `what_kabuk_does_not_do_is_skipped_and_told`, `every_file_of_the_folder_is_read`, `the_users_own_snippets_come_first`.*
 - [ ] Wired end to end: configuration, Settings, both languages, live reload. *`text_expansion_is_off_unless_asked_for`, `snippets_are_checked`, `nothing_runs_without_something_to_watch_for`, `snippets_are_written_as_the_page_sends_them`, `every_setting_goes_back_to_its_default_and_can_come_back`. The page's part of `tools/settings-test.js` is written but was not run, and the page was not looked at.*
 - [ ] Idle CPU unchanged. *No timer and no polling: the thread sleeps until a key is pressed. Not measured.*
 
@@ -683,7 +682,7 @@ Typed abbreviations become longer text anywhere in Windows, in the manner of esp
 - A browser may refuse the first expansion after its start, until it tells what has the keyboard.
 
 **Later**
-- Forms to fill in; shell commands and scripts, which need the user's word for each snippet; rules per program; `word` on the right side; espanso's packages and subfolders; its files followed as they change; an integration test over `kabuk-testapp`.
+- Forms to fill in; shell commands and scripts, which need the user's word for each snippet; rules per program; `word` on the right side; an integration test over `kabuk-testapp`.
 
 ## M26 · Motion and an introduction `[~]`
 

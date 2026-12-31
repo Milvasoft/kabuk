@@ -964,7 +964,7 @@ fn new_capture_shortcuts_give_way_to_the_users_own() {
 #[test]
 fn text_expansion_is_off_unless_asked_for() {
     let d = Config::default().expansion;
-    assert!(!d.enabled && !d.import_espanso && d.snippets.is_empty());
+    assert!(!d.enabled && d.snippets.is_empty());
     assert_eq!(d.paste_over, 200);
     let c = parse(
         "schema = 1\n[expansion]\nenabled = true\npaste_over = 20\n[[expansion.snippet]]\ntrigger = \":mail\"\ntext = \"a@b.c\"\n[[expansion.snippet]]\ntrigger = \":Mail\"\ntext = \"A\\nB\"\nword = true\npropagate_case = true\n",
@@ -976,6 +976,16 @@ fn text_expansion_is_off_unless_asked_for() {
     assert!(e.enabled && !e.snippets[0].word && !e.snippets[0].propagate_case);
     assert!(e.snippets[1].word && e.snippets[1].propagate_case);
     assert_eq!(e.snippets[1].text, "A\nB");
+}
+
+/// The espanso import was taken out (asked for by the user): a file written while it was
+/// there still loads without a warning, and the key is not written again.
+#[test]
+fn the_retired_espanso_switch_is_read_quietly_and_dropped() {
+    let c = parse("schema = 1\n[expansion]\nenabled = true\nimport_espanso = true\n").unwrap();
+    assert_eq!(c.warnings, vec![]);
+    assert!(c.config.expansion.enabled);
+    assert!(!to_toml(&c.config).contains("import_espanso"));
 }
 
 #[test]

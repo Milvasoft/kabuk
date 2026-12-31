@@ -17,7 +17,7 @@ pub(super) struct ExpansionState {
 
 /// Whether there is anything to watch for.
 fn wanted(e: &Expansion) -> bool {
-    e.enabled && (e.import_espanso || !e.snippets.is_empty())
+    e.enabled && !e.snippets.is_empty()
 }
 
 impl Shared {
@@ -41,22 +41,20 @@ impl Shared {
 
 #[cfg(test)]
 mod tests {
-    //! Off as it comes; on with nothing to watch for; with only one of the two sources.
+    //! Off as it comes; on with nothing to watch for; on with snippets.
     use super::*;
     use kabuk_core::config::Snippet;
 
     #[test]
     fn nothing_runs_without_something_to_watch_for() {
-        let e = |enabled, import_espanso, own: usize| Expansion {
+        let e = |enabled, own: usize| Expansion {
             enabled,
-            import_espanso,
             snippets: vec![Snippet::default(); own],
             ..Expansion::default()
         };
         assert!(!wanted(&Expansion::default()));
-        assert!(!wanted(&e(false, true, 1)));
-        assert!(!wanted(&e(true, false, 0)));
-        assert!(wanted(&e(true, true, 0)));
-        assert!(wanted(&e(true, false, 1)));
+        assert!(!wanted(&e(false, 1)));
+        assert!(!wanted(&e(true, 0)));
+        assert!(wanted(&e(true, 1)));
     }
 }

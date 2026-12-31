@@ -8,6 +8,10 @@ No open decisions.
 
 ## Decided and proposed
 
+### D122 · No espanso import — Decided (2026-12-31)
+The user had the switch "Use espanso's snippets too" of D115 taken out: of no use to them, and their own snippets were moved into `kabuk.toml` by hand instead. Kabuk reads no espanso file any more, and `yaml-rust2` left the workspace with its reader.
+- **A file that still holds `import_espanso`** loads without a warning: the key is read and dropped, never written again. Rejected: a new schema version for one key, which an older Kabuk would refuse.
+
 ### D121 · A new window shares the room with the windows on screen — Decided (2026-12-30)
 Found by the user: with one maximised window on screen, a new one came tiny in the bottom right corner. A maximised window kept its tile, and so did every window behind it, so the new one got a sixth of a screen that looked empty.
 - **When a window opens or comes back from the bar,** the maximised window the user sees is restored and the two share the room. The windows it covered go aside: they stay where they are and keep their workspace, but take no tile. Maximised and behind the tiles, it is covered as well and is left alone.
@@ -64,7 +68,7 @@ Asked for by the user (2026-12-26), in the manner of espanso: `:mail` typed in a
 - **Typed when short, pasted when long.** One line of up to `paste_over` (200) characters is typed as Unicode; longer text and several lines go through the clipboard and Ctrl+V, at once and without a line break sending a chat message. What the clipboard held is put back half a second later (one timer, once) unless something was copied meanwhile, and Kabuk's text is kept out of the clipboard's history. A clipboard that holds more than text (a picture, files, formatted text) cannot be put back whole, so it is not used: the text is typed, its lines with Enter, and one too long to type (over 5,000 characters) is left out.
 - **Never into a password field.** UI Automation is asked what has the keyboard once a trigger was typed, not at every key. A password field, no answer in half a second, or a browser that answers only with its window: nothing happens. Nothing either in windows with higher rights (Windows lets no keys of Kabuk's through), in Kabuk's own and in its settings, or when more was typed while the program was asked. The lock screen shows the hook nothing. A password typed in a terminal (`sudo`, `ssh`) is not told apart: no program says so.
 - **Snippets live in `kabuk.toml`** (`[[expansion.snippet]]`), as every setting does, and "Reset all" keeps them, as it keeps the layout profiles. A text may have `{{date}}`, `{{time}}` (with a format), `{{clipboard}}` and `$|$`, the caret's place.
-- **espanso's own snippets on request** (`import_espanso`): `%APPDATA%\espanso\match\*.yml` is read when the feature starts and never written; the user's own snippets win. What Kabuk does not do is skipped and logged by its file and its reason. Reading YAML needs a crate, and none was in `Cargo.lock`: `yaml-rust2` (MIT or Apache-2.0, Rust alone, maintained). Rejected: `serde_yaml` (no longer maintained) and a reader of Kabuk's own (YAML is larger than it looks).
+- ~~**espanso's own snippets on request** (`import_espanso`).~~ Taken out on 2026-12-31: D122.
 - **Not in this phase:** shell commands (a snippet file from elsewhere could run anything), forms, scripts and rules per program (PLAN M25).
 
 ### D114 · The capture keys over a full-screen video and a game — Decided (2026-12-24)

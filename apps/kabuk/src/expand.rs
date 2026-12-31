@@ -13,14 +13,12 @@ use std::time::Duration;
 
 use kabuk_core::clock::WallTime;
 use kabuk_core::config::{Expansion, Snippet};
-use kabuk_core::expansion::espanso;
 use kabuk_core::expansion::plan::{plan, Job, Key, Plan, Press};
 use kabuk_core::expansion::text::{fill, wants_clipboard, Values};
 use kabuk_core::expansion::typed::{Found, Typed, Watcher};
 use kabuk_i18n::{I18n, Lang};
 use kabuk_win::keyhook::{self, KeyPress, TypedKeys};
 use kabuk_win::msgloop::{self, msg, Msg, Window};
-use kabuk_win::shellitems::{known_folder, Folder};
 use kabuk_win::window::Hwnd;
 use kabuk_win::{clipboard, events, process, system, typing, uia};
 
@@ -264,18 +262,6 @@ impl Desk for RealDesk {
     }
 }
 
-/// The snippets to watch for: the user's own, and espanso's when they are asked for.
-fn snippets_of(settings: &Expansion, i18n: &I18n) -> Vec<Snippet> {
-    let app_data = settings
-        .import_espanso
-        .then(|| known_folder(Folder::RoamingAppData))
-        .flatten();
-    match app_data {
-        Some(a) => espanso::merged(&settings.snippets, espanso::load(&espanso::folder(&a), i18n)),
-        None => settings.snippets.clone(),
-    }
-}
-
 /// The running thread; dropping it stops the watching, and gives the clipboard back if it
 /// is still lent.
 pub struct ExpansionThread {
@@ -285,8 +271,7 @@ pub struct ExpansionThread {
 }
 
 impl ExpansionThread {
-    /// Starts watching what is typed. espanso's files are read on the new thread, before
-    /// the first key. `lang` is the language dates are written in.
+    /// Starts watching what is typed. `lang` is the language dates are written in.
     pub fn start(settings: Expansion, lang: Lang) -> std::io::Result<ExpansionThread> {
         let (ready_tx, ready_rx) = mpsc::channel();
         let thread = std::thread::Builder::new()
@@ -294,7 +279,7 @@ impl ExpansionThread {
             .spawn(move || {
                 system::com_init_mta();
                 let me: Rc<Cell<Option<Hwnd>>> = Rc::default();
-                // Made first and filled once the starter goes on: files take a while.
+                // Made first and filled once the starter goes on.
                 let expander = Rc::new(RefCell::new(None));
                 let window = match Window::new(CLASS, "text expansion", handler(expander.clone(), me.clone())) {
                     Ok(w) => w,
@@ -306,7 +291,7 @@ impl ExpansionThread {
                 me.set(Some(window.hwnd()));
                 let _ = ready_tx.send(Ok(window.hwnd()));
                 let i18n = I18n::new(lang);
-                let snippets = snippets_of(&settings, &i18n);
+                let snippets = settings.snippets.clone();
                 tracing::info!(snippets = snippets.len(), "text expansion on");
                 *expander.borrow_mut() = Some(Expander::new(RealDesk::default(), snippets, settings.paste_over, i18n));
                 let _ = msgloop::run_until(&[], None);

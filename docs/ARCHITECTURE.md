@@ -185,7 +185,7 @@ DECISIONS D113; what it does is SPEC §2.11.
 DECISIONS D115; what it does is SPEC §2.12.
 
 - **The way of a key:** `kabuk-win::keyhook` posts it to the thread's window (`TypedKeys`: virtual key, scan code, what was held, Caps Lock; a zero says that the caret may have moved) → `kabuk-win::typing::Reader` asks the layout what it writes → `kabuk-core::expansion::typed::Watcher` finds a trigger → `text::fill` puts in the date, the time, the clipboard and the capitals → `plan::plan` gives the keys to send, as data → `typing::send`.
-- **Pure and tested without a desktop:** everything in `kabuk-core::expansion`, espanso's files too. `apps/kabuk/src/expand.rs` puts the steps together over a `Desk` trait: the real one asks Windows, the tests' one only writes down what was asked, so no test sends a key or touches the clipboard.
+- **Pure and tested without a desktop:** everything in `kabuk-core::expansion`. `apps/kabuk/src/expand.rs` puts the steps together over a `Desk` trait: the real one asks Windows, the tests' one only writes down what was asked, so no test sends a key or touches the clipboard.
 - **Between the trigger and the text** the program is asked for its focused field (`uia::Focus`, half a second at most). Every message carries a number, so what was typed meanwhile is noticed just before the keys are sent, and then nothing is.
 - **Cost:** one post per key while it is on, nothing while it is off. No timer but the single one that gives the clipboard back after a paste.
 

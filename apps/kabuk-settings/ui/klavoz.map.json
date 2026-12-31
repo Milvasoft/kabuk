@@ -24,7 +24,7 @@
     {"tour": "capture-join-lines", "label": "Remove line breaks", "open": ["nav-capture"], "does": "Extracted text without line breaks"},
     {"tour": "capture-hide-emails", "label": "Hide e-mail addresses", "open": ["nav-capture"], "does": "Whether the editor's hiding covers e-mail addresses"},
     {"tour": "capture-hide-phones", "label": "Hide phone numbers", "open": ["nav-capture"], "does": "Whether the editor's hiding covers phone numbers"},
-    {"tour": "nav-expansion", "label": "Text expansion", "does": "Settings for snippets, abbreviations and shortcuts that become longer text while typing, espanso"},
+    {"tour": "nav-expansion", "label": "Text expansion", "does": "Settings for snippets, abbreviations and shortcuts that become longer text while typing"},
     {"tour": "expansion-enabled", "label": "Expand abbreviations as you type", "open": ["nav-expansion"], "does": "Turn text expansion on or off"},
     {"tour": "expansion-add", "label": "Add snippet", "open": ["nav-expansion"], "does": "Add a new snippet: an abbreviation and the text it becomes", "needs": "no snippet is being edited"},
     {"tour": "expansion-edit", "label": "Edit", "open": ["nav-expansion"], "does": "Change a snippet's abbreviation or text", "needs": "there is a snippet in the list"},
@@ -35,7 +35,6 @@
     {"tour": "expansion-word", "label": "Only at the start of a word", "open": ["nav-expansion", "expansion-add"], "does": "Keep an abbreviation from expanding in the middle of a word"},
     {"tour": "expansion-case", "label": "Follow capitals", "open": ["nav-expansion", "expansion-add"], "does": "Capitalise the text when the abbreviation is typed with capitals"},
     {"tour": "expansion-save", "label": "Save the snippet", "open": ["nav-expansion", "expansion-add"], "does": "Save the snippet being added or edited", "needs": "the snippet has an abbreviation of its own and a text"},
-    {"tour": "expansion-import-espanso", "label": "Use espanso's snippets too", "open": ["nav-expansion"], "does": "Import the snippets of an installed espanso"},
     {"tour": "expansion-paste-over", "label": "Paste text longer than", "open": ["nav-expansion"], "does": "From what length a snippet's text is pasted instead of typed"}
   ]
 }

@@ -46,15 +46,6 @@ fn placeholder(text: &str) -> Option<(&str, Option<&str>, &str)> {
     known.then_some((name, format, rest))
 }
 
-/// A date's or time's placeholder with this format, for a snippet's text.
-pub(super) fn date_placeholder(format: &str) -> String {
-    format!("{OPEN}{DATE}:{format}{CLOSE}")
-}
-
-pub(super) fn clipboard_placeholder() -> String {
-    format!("{OPEN}{CLIPBOARD}{CLOSE}")
-}
-
 /// Whether the clipboard has to be read for `text`.
 pub fn wants_clipboard(text: &str) -> bool {
     text.match_indices(OPEN)
@@ -138,7 +129,7 @@ fn capital(text: &str, i18n: &I18n) -> String {
     format!("{}{}{rest}", &text[..at], i18n.upper(&first.to_string()))
 }
 
-/// The codes of a format, as `strftime` has them (espanso's too), each with what it writes.
+/// The codes of a format, as `strftime` has them, each with what it writes.
 /// `-` after the `%` leaves the leading zero out.
 fn code(c: char, bare: bool, t: WallTime, i18n: &I18n) -> Option<String> {
     let two = |n: u8| if bare { n.to_string() } else { format!("{n:02}") };
@@ -188,17 +179,6 @@ fn written(t: WallTime, format: &str, i18n: &I18n) -> String {
         },
     });
     out
-}
-
-/// Whether Kabuk knows every code of `format`.
-pub(super) fn known_format(format: &str, i18n: &I18n) -> bool {
-    let mut known = true;
-    each_code(format, |piece| {
-        if let Piece::Code(c, bare) = piece {
-            known &= code(c, bare, WallTime::MIN, i18n).is_some();
-        }
-    });
-    known
 }
 
 enum Piece {
@@ -314,17 +294,6 @@ mod tests {
                 WallTime { hour, ..NOW },
             );
             assert_eq!(f.before, text);
-        }
-    }
-
-    #[test]
-    fn only_known_formats_are_known() {
-        let i18n = I18n::new(Lang::En);
-        for f in ["%d.%m.%Y", "%-d %B", "at 5", "%%", ""] {
-            assert!(known_format(f, &i18n), "{f}");
-        }
-        for f in ["%Q", "%-Y", "%d %U"] {
-            assert!(!known_format(f, &i18n), "{f}");
         }
     }
 

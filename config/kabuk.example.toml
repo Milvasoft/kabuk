@@ -80,7 +80,6 @@ swipe_down = "app_grid"
 # Text expansion: an abbreviation typed in any program becomes the longer text.
 [expansion]
 enabled = false
-import_espanso = false    # the snippets of an installed espanso (%APPDATA%\espanso\match) too
 paste_over = 200          # longer text is pasted (the clipboard is given back), 20-2000 characters
 
 # {{date}} and {{time}} take a format ({{date:%d.%m.%Y}}), {{clipboard}} is the text copied

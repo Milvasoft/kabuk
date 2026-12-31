@@ -264,7 +264,9 @@ impl Default for Updates {
 #[serde(default)]
 pub struct Expansion {
     pub enabled: bool,
-    /// The snippets of an installed espanso (`%APPDATA%\espanso\match`) work here too.
+    /// Retired with the espanso import (asked for by the user): still read, so a file that
+    /// holds it loads without a warning, but never written and never used.
+    #[serde(skip_serializing)]
     pub import_espanso: bool,
     /// Text longer than this many characters is pasted, not typed; text of several lines
     /// always is.

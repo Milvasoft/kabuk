@@ -998,7 +998,7 @@ ${escapeHtml(f.text)}</textarea>
       <div class="set-grp">${tgl("expansion.enabled", t("setExpOn"), t("setExpOnH"), `data-tour="expansion-enabled"`)}</div>
       <div class="set-grp"><span class="gl">${t("setExpList")}</span>${list || (f ? "" : `<div class="set-row"><span>${t("setExpNone")}</span></div>`)}
         ${add}${f ? "" : refusalFor("expansion.snippet")}</div>
-      <div class="set-grp">${tgl("expansion.import_espanso", t("setExpEspanso"), t("setExpEspansoH"), `data-tour="expansion-import-espanso"`)}
+      <div class="set-grp">
       ${rowFor("expansion.paste_over", t("setExpPaste"), t("setExpPasteH"), paste)}</div>`;
   }
 

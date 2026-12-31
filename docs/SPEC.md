@@ -173,7 +173,7 @@ The 12 pages in the design, in the same order (Screen capture, §2.11, and Text 
 - **Game mode:** §2.4, anti-cheat note.
 - **Launcher:** shortcut, search sources, indexed folders.
 - **Screen capture** (§2.11, DECISIONS D113): whether Kabuk takes Windows' capture keys, the three shortcuts, where screenshots and recordings are saved and whether they are, what is copied by itself, asking before unsaved changes are lost, one window or several, the outline with a preview, HDR colours, reading text by itself, what quick redact hides, the text extractor's habits, a recording's sound and pointer, and the tools pinned to the capture bar.
-- **Text expansion** (§2.12, DECISIONS D115): on or off, the snippets (added, edited in place, removed; abbreviation, text, only at the start of a word, follow capitals; buttons that put the date, the time, the clipboard or the caret's place into the text), espanso's snippets too, and the length from which text is pasted.
+- **Text expansion** (§2.12, DECISIONS D115): on or off, the snippets (added, edited in place, removed; abbreviation, text, only at the start of a word, follow capitals; buttons that put the date, the time, the clipboard or the caret's place into the text) and the length from which text is pasted.
 - **Shortcuts:** list of all shortcuts, each one changeable.
 - **Language & region:** language (System language, Türkçe, English), time format (24/12), date and decimal separator preview.
 - **OLED care:** bar shift, a still picture's drift and its step (1-120 min, §2.8), idle dimming, dimming delay (30 s, 1 min, 2 min, Custom: number + s/min, an integer between 10 s and 60 min; error message for an out-of-range value; the row is disabled while dimming is off).
@@ -222,7 +222,6 @@ An abbreviation typed in any program is erased and longer text stands in its pla
 - **In the text:** `{{date}}` and `{{time}}`, with a format if wanted (`{{date:%d.%m.%Y}}`), names of days and months in Kabuk's language; `{{clipboard}}`, the text copied last; `$|$`, where the caret goes.
 - **Short text is typed**, text longer than `paste_over` (20-2000, 200 by default) and of several lines is pasted, and the clipboard is put back.
 - **Nothing happens** in a password field or where Kabuk cannot tell, in a program with higher rights, in Kabuk's own windows, over a full-screen program, or when the caret was moved or more was typed in between.
-- **espanso's snippets** (`import_espanso`): plain ones of `%APPDATA%\espanso\match\*.yml`, with dates and the clipboard; the others are skipped and named in the log. Read when Kabuk starts and when these settings change.
 - A change in the settings or in `kabuk.toml` works at once.
 
 ## 3. Looks
