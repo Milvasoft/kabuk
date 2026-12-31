@@ -95,6 +95,8 @@ struct Sheet {
     scale: Scale,
     /// What it is called ("Monitor 2"), on a quiet sheet and over its column.
     name: String,
+    /// Windows frosts the desktop behind it, so it is drawn on nothing.
+    frosted: bool,
 }
 
 /// A window on the main sheet.
@@ -428,6 +430,11 @@ impl Shared {
             .or(monitors.first())
             .map(|m| m.device.clone());
         let level = self.motion_level();
+        let veil = self
+            .look
+            .tokens
+            .color("desk")
+            .map_or([0, 0, 0, STYLE.veil], |d| [d.r, d.g, d.b, STYLE.veil]);
         for m in &monitors {
             if !view.monitors.iter().any(|v| v.device == m.device) {
                 continue;
@@ -448,6 +455,10 @@ impl Shared {
                 }
             };
             window.set_rect(area);
+            // The desktop frosted and veiled in the desk colour, as Task View shows it
+            // (asked for by the user: not pitch black); the desk colour where Windows has
+            // no such blur.
+            let frosted = window.hwnd().set_blur_behind(Some(veil));
             let surface = WindowSurface::new(&self.gpu, window.hwnd().0 as isize, area.w as u32, area.h as u32)
                 .map_err(|e| tracing::warn!(error = %e, "overview surface failed"))
                 .ok();
@@ -467,6 +478,7 @@ impl Shared {
                 rect: area,
                 scale,
                 name,
+                frosted,
             });
         }
         if self.overview.sheets.is_empty() {
@@ -547,6 +559,7 @@ impl Shared {
         let sheet = self.overview.sheets.get(self.overview.main)?;
         let (origin, scale) = ((sheet.rect.x, sheet.rect.y), sheet.scale);
         let main_device = sheet.device.clone();
+        let frosted = sheet.frosted;
         let local = LRect {
             x: 0,
             y: 0,
@@ -599,7 +612,10 @@ impl Shared {
         let named = monitors.len() > 1;
         let mut placed = Vec::new();
         let mut columns = Vec::new();
-        let mut scene = Scene::default();
+        let mut scene = Scene {
+            frosted,
+            ..Scene::default()
+        };
         for (c, ((device, _, name), rect)) in monitors.iter().zip(&column_rects).enumerate() {
             let active = active_of(device);
             columns.push((device.clone(), active));
@@ -743,7 +759,7 @@ impl Shared {
                 view::scene(size, &b.scene, &self.overview.marks, &STYLE, text_scale)
             } else {
                 let targeted = self.overview.quiet_target == Some(i);
-                view::quiet(size, Some(&sheet.name), targeted, &STYLE, text_scale)
+                view::quiet(size, Some(&sheet.name), (targeted, sheet.frosted), &STYLE, text_scale)
             };
             let layout = kabuk_ui::node::layout(&node, Point::default(), &self.gpu.text);
             if let Some(s) = sheet.surface.as_mut() {

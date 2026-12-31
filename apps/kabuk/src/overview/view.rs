@@ -41,6 +41,8 @@ pub struct OverviewStyle {
     pub drag: f32,
     /// How much of the accent tints a drop target (percent).
     pub tint: u8,
+    /// How much of the desk colour lies over the frosted desktop (0-255).
+    pub veil: u8,
 }
 
 /// Columns and cells a few tooltip gaps apart; window titles with a tooltip's padding
@@ -61,6 +63,7 @@ pub const STYLE: OverviewStyle = OverviewStyle {
     lift: 260.0,
     drag: 6.0,
     tint: 22,
+    veil: 150,
 };
 
 /// A window of the workspace on screen: its picture's place (DIPs), its icon and title.
@@ -104,6 +107,9 @@ pub struct Scene {
     pub columns: Vec<Column>,
     pub slots: Vec<Slot>,
     pub cells: Vec<Cell>,
+    /// Windows frosts what is behind the sheet: it lets that show through instead of
+    /// covering it with the desk colour (asked for by the user: not pitch black).
+    pub frosted: bool,
 }
 
 /// What the mouse and the keyboard are on.
@@ -275,15 +281,30 @@ pub fn scene(size: Size, sc: &Scene, marks: &Marks, s: &OverviewStyle, text_scal
         layers.push(at(Node::layer(vec![label(c, s, text_scale)]), under, size));
     }
     Node::layer(layers).size(Some(size.w), Some(size.h)).paint(Paint {
-        fill: Role::Desk,
+        fill: ground(sc.frosted),
         border: None,
         radius: 0.0,
     })
 }
 
+/// What a sheet is drawn on: nothing over a frosted desktop, else the desk colour.
+fn ground(frosted: bool) -> Role {
+    if frosted {
+        Role::Clear
+    } else {
+        Role::Desk
+    }
+}
+
 /// The sheet over another monitor: the desk colour and the monitor's name in its middle,
 /// tinted with the accent while a window dragged there would be dropped on it.
-pub fn quiet(size: Size, name: Option<&str>, targeted: bool, s: &OverviewStyle, text_scale: f32) -> Node {
+pub fn quiet(
+    size: Size,
+    name: Option<&str>,
+    (targeted, frosted): (bool, bool),
+    s: &OverviewStyle,
+    text_scale: f32,
+) -> Node {
     let mut layers = Vec::new();
     if targeted {
         let edge = Rect::new(s.gap, s.gap, size.w - 2.0 * s.gap, size.h - 2.0 * s.gap);
@@ -303,7 +324,7 @@ pub fn quiet(size: Size, name: Option<&str>, targeted: bool, s: &OverviewStyle, 
         layers.push(at(Node::layer(vec![text]), row, size));
     }
     Node::layer(layers).size(Some(size.w), Some(size.h)).paint(Paint {
-        fill: Role::Desk,
+        fill: ground(frosted),
         border: None,
         radius: 0.0,
     })
@@ -379,6 +400,7 @@ mod tests {
                     boxes: Vec::new(),
                 },
             ],
+            frosted: false,
         }
     }
 
@@ -546,14 +568,30 @@ mod tests {
         assert!(one.2.y >= 560.0 && three.2.y >= 560.0, "under the cells");
     }
 
+    /// Found by the user: the overview was pitch black. Over a frosted desktop the sheets
+    /// are drawn on nothing, so the desktop shows through; without frost, on the desk colour.
+    #[test]
+    fn a_frosted_sheet_lets_the_desktop_show_through() {
+        let fill = |n: Node| n.paint.map(|p| p.fill);
+        let mut sc = sample();
+        assert_eq!(fill(scene(SIZE, &sc, &Marks::default(), &STYLE, 1.0)), Some(Role::Desk));
+        sc.frosted = true;
+        assert_eq!(
+            fill(scene(SIZE, &sc, &Marks::default(), &STYLE, 1.0)),
+            Some(Role::Clear)
+        );
+        assert_eq!(fill(quiet(SIZE, None, (false, true), &STYLE, 1.0)), Some(Role::Clear));
+        assert_eq!(fill(quiet(SIZE, None, (false, false), &STYLE, 1.0)), Some(Role::Desk));
+    }
+
     #[test]
     fn a_quiet_sheet_names_its_monitor_and_shows_a_target() {
-        let plain = quiet(SIZE, Some("Monitor 2"), false, &STYLE, 1.0);
+        let plain = quiet(SIZE, Some("Monitor 2"), (false, false), &STYLE, 1.0);
         assert!(texts(&plain).iter().any(|t| t.0 == "Monitor 2"));
         assert!(panels(&plain)
             .iter()
             .all(|(_, p)| p.fill != Role::AccentTint(STYLE.tint)));
-        let on = quiet(SIZE, None, true, &STYLE, 1.0);
+        let on = quiet(SIZE, None, (true, true), &STYLE, 1.0);
         assert!(texts(&on).is_empty());
         assert!(panels(&on).iter().any(|(_, p)| p.fill == Role::AccentTint(STYLE.tint)));
     }
