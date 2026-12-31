@@ -2071,6 +2071,7 @@ impl Shared {
                 let notices = self.wm.as_ref().map(|l| l.view().notices.clone()).unwrap_or_default();
                 self.wm_notices(&notices);
                 self.sync_tab_strips();
+                self.refresh_overview(false);
                 self.render_all(false);
                 // The apps once the window manager's burst has settled; a focus change
                 // looks at them anyway, so one look serves both.

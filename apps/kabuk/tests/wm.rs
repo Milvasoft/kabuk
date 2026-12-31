@@ -1472,12 +1472,15 @@ fn a_layout_change_plays_the_move_and_the_overlay_goes() {
     assert_eq!(sandbox.restore().0, 0);
 }
 
-/// M11 (D34): the overview covers each monitor with a cell per workspace, the one on
-/// screen with live thumbnails; a click on another cell goes to that workspace and closes
-/// it.
+/// M11 (D34, D123): the overview covers every monitor; on the one the windows are on, the
+/// windows of the workspace on screen as live thumbnails and a cell per workspace the bar
+/// shows. A window dragged onto another workspace's cell goes there and the overview
+/// stays, laid out again; a click on a cell goes to that workspace and closes it.
 #[test]
-fn the_overview_shows_every_workspace_and_a_click_goes_there() {
+fn the_overview_moves_a_dragged_window_and_a_click_goes_to_a_workspace() {
     use kabuk::bar::manager::{CONTROL_CLASS, MSG_TEST_OVERVIEW};
+    use kabuk_win::msgloop::msg;
+    use kabuk_win::uia;
     let before: Vec<Rect> = kabuk_win::shell::monitors().iter().map(|m| m.work_area).collect();
     let sandbox = Sandbox::new();
     std::fs::write(sandbox.config_file(), config("")).unwrap();
@@ -1523,80 +1526,92 @@ fn the_overview_shows_every_workspace_and_a_click_goes_there() {
             .filter(|w| w.pid() == Some(pid) && w.is_visible())
             .collect::<Vec<_>>()
     };
+    // The sheet the windows are on is the only one a screen reader finds parts on.
+    let main = || {
+        sheets()
+            .into_iter()
+            .find(|s| uia::read(*s).is_ok_and(|p| !p.is_empty()))
+    };
     post(true);
     let monitors = kabuk_win::shell::monitors();
     assert!(
         wait_until(SETTLE, || sheets().len() == monitors.len()).is_some(),
         "one sheet per monitor"
     );
-    let m = monitor_of(&a);
-    let line = sandbox
-        .last_log_line(&["overview shown", &m.device])
-        .expect("sheet logged");
-    // The workspaces the bar shows: 4 by default, workspace 2 among them (D34).
+    let line = sandbox.last_log_line(&["overview shown"]).expect("sheet logged");
+    // The workspaces the bar shows: 4 by default, workspace 2 among them; a on screen.
     assert!(line.contains("cells=4") && line.contains("thumbnails=1"), "{line}");
-    // Asked for by the user: with full motion the window on screen flies into its cell.
+    // Asked for by the user: with full motion the windows on screen fly into their places.
     if kabuk_win::system::animations_on() {
         assert_eq!(sandbox.log_lines("overview windows fly in"), 1);
     }
-    // The cell of workspace 2 on a's monitor.
-    let sheet = sheets()
-        .into_iter()
-        .find(|s| {
-            kabuk_win::dpi::physical(|| s.window_rect())
-                .is_some_and(|r| r.left == m.work_area.left && r.top == m.work_area.top)
-        })
-        .expect("the sheet of a's monitor");
-    let area = kabuk_layout::Rect {
-        x: 0,
-        y: 0,
-        w: m.work_area.right - m.work_area.left,
-        h: m.work_area.bottom - m.work_area.top,
+    assert!(wait_until(SETTLE, || main().is_some()).is_some(), "no main sheet");
+    let sheet = main().expect("the main sheet");
+    let origin = kabuk_win::dpi::physical(|| sheet.window_rect()).expect("its place");
+    // The middle of a part, in the sheet's pixels, as a mouse message carries it.
+    let middle = |r: Rect| -> isize {
+        let x = (r.left + r.right) / 2 - origin.left;
+        let y = (r.top + r.bottom) / 2 - origin.top;
+        ((y << 16) | (x & 0xffff)) as isize
     };
-    let gap = (kabuk::overview::view::STYLE.gap * m.dpi as f32 / 96.0).round() as i32;
-    let cell = kabuk_layout::overview::cells(4, area, gap)[1];
-    kabuk_win::msgloop::post_message(
-        sheet,
-        Msg {
-            id: kabuk_win::msgloop::msg::LBUTTONUP,
-            wparam: 0,
-            lparam: (((cell.y + cell.h / 2) << 16) | (cell.x + cell.w / 2)) as isize,
-        },
-    )
-    .unwrap();
+    let mouse = |id: u32, held: bool, at: isize| {
+        kabuk_win::msgloop::post_message(
+            sheet,
+            Msg {
+                id,
+                wparam: if held { msg::MK_LBUTTON } else { 0 },
+                lparam: at,
+            },
+        )
+        .unwrap()
+    };
+    let i18n = kabuk_win::system::i18n(None);
+    let label = |n: u32| i18n.tr_args("tip-workspace", &[("value", n.into())]);
+    let parts = uia::read(sheet).unwrap();
+    let title = a.hwnd.title();
+    let picture = parts
+        .iter()
+        .find(|p| p.name.starts_with(&title))
+        .expect("a's picture")
+        .rect;
+    let second = parts
+        .iter()
+        .find(|p| p.name.starts_with(&label(2)))
+        .expect("workspace 2's cell")
+        .rect;
+    // Drag a onto workspace 2's cell: it goes there, workspace 1 stays on screen.
+    let start = middle(picture);
+    mouse(msg::LBUTTONDOWN, true, start);
+    mouse(msg::MOUSEMOVE, true, start + 40);
+    mouse(msg::MOUSEMOVE, true, middle(second));
+    mouse(msg::LBUTTONUP, false, middle(second));
     assert!(
-        wait_until(SETTLE, || b.hwnd.is_visible() && !a.hwnd.is_visible()).is_some(),
+        wait_until(SETTLE, || sandbox.log_lines("window moved from the overview") == 1
+            && !a.hwnd.is_visible())
+        .is_some(),
+        "a was not moved"
+    );
+    assert!(
+        wait_until(SETTLE, || sandbox.log_lines("overview laid out again") >= 1).is_some(),
+        "not laid out again"
+    );
+    assert!(!sheets().is_empty(), "the overview closed after a drop");
+    // A click on workspace 2's cell goes there, with both windows.
+    let parts = uia::read(sheet).unwrap();
+    let second = parts
+        .iter()
+        .find(|p| p.name.starts_with(&label(2)))
+        .expect("workspace 2's cell again")
+        .rect;
+    mouse(msg::LBUTTONUP, false, middle(second));
+    assert!(
+        wait_until(SETTLE, || a.hwnd.is_visible() && b.hwnd.is_visible()).is_some(),
         "not on workspace 2"
     );
     assert!(
         wait_until(SETTLE, || sheets().is_empty()).is_some(),
         "the overview stayed"
     );
-    // Open again: a click on the workspace on screen (now 2) closes it after its window
-    // flew back, and stays there.
-    post(true);
-    assert!(wait_until(SETTLE, || sheets().len() == monitors.len()).is_some());
-    let sheet = sheets()
-        .into_iter()
-        .find(|s| {
-            kabuk_win::dpi::physical(|| s.window_rect())
-                .is_some_and(|r| r.left == m.work_area.left && r.top == m.work_area.top)
-        })
-        .expect("the sheet again");
-    kabuk_win::msgloop::post_message(
-        sheet,
-        Msg {
-            id: kabuk_win::msgloop::msg::LBUTTONUP,
-            wparam: 0,
-            lparam: (((cell.y + cell.h / 2) << 16) | (cell.x + cell.w / 2)) as isize,
-        },
-    )
-    .unwrap();
-    assert!(
-        wait_until(SETTLE, || sheets().is_empty()).is_some(),
-        "the overview stayed after its windows flew back"
-    );
-    assert!(b.hwnd.is_visible() && !a.hwnd.is_visible(), "the workspace changed");
     assert_eq!(sandbox.restore().0, 0);
     let restored = || {
         kabuk_win::shell::monitors()
@@ -1608,9 +1623,9 @@ fn the_overview_shows_every_workspace_and_a_click_goes_there() {
     assert!(wait_until(Duration::from_secs(5), restored).is_some());
 }
 
-/// PLAN M19 U17: the overview was drawn only. A screen reader finds each workspace's cell
-/// as a list item named by its workspace and its windows' titles; invoked, it goes there
-/// as a click on the cell does.
+/// PLAN M19 U17: the overview was drawn only. A screen reader finds the windows on screen
+/// and each workspace's cell as list items, a cell named by its workspace and its
+/// windows' titles; invoked, it goes there as a click on the cell does.
 #[test]
 fn a_screen_reader_finds_the_overviews_workspaces_and_goes_to_one() {
     use kabuk::bar::manager::{CONTROL_CLASS, MSG_TEST_OVERVIEW};
@@ -1652,15 +1667,12 @@ fn a_screen_reader_finds_the_overviews_workspaces_and_goes_to_one() {
         },
     )
     .unwrap();
-    let m = monitor_of(&a);
+    // The sheet the windows are on (the others say nothing).
     let sheet = || {
         kabuk_win::window::windows_of_class("Kabuk.Overview")
             .into_iter()
             .filter(|w| w.pid() == Some(pid) && w.is_visible())
-            .find(|s| {
-                kabuk_win::dpi::physical(|| s.window_rect())
-                    .is_some_and(|r| r.left == m.work_area.left && r.top == m.work_area.top)
-            })
+            .find(|s| uia::read(*s).is_ok_and(|p| !p.is_empty()))
     };
     assert!(wait_until(SETTLE, || sheet().is_some()).is_some(), "no overview");
     let sheet = sheet().unwrap();
@@ -1683,7 +1695,9 @@ fn a_screen_reader_finds_the_overviews_workspaces_and_goes_to_one() {
         uia::read(sheet)
     );
     let seen = uia::read(sheet).unwrap();
-    assert_eq!(seen.len(), 4, "the workspaces the bar shows: {seen:?}");
+    // a's window (on screen) and the workspaces the bar shows (D123).
+    assert_eq!(seen.len(), 5, "{seen:?}");
+    assert!(seen.iter().any(|p| p.name.starts_with(&a.hwnd.title())), "{seen:?}");
     assert!(seen.iter().all(|p| p.role == Some(Role::ListItem)), "{seen:?}");
     assert!(seen.iter().any(|p| p.name == cell(1, &[a.hwnd.title()])), "{seen:?}");
     assert!(seen.iter().any(|p| p.name == cell(3, &[])), "{seen:?}");

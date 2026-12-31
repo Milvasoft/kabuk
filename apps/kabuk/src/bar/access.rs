@@ -212,6 +212,39 @@ pub fn cell_parts(cells: &[(u32, PxRect, String)], selected: Option<usize>) -> V
 /// The kind of an overview cell's part (its value: the workspace's number).
 const CELL: &str = "overview-cell";
 
+/// The overview's windows for screen readers (DECISIONS D123): each one's (title, its
+/// monitor's name, its picture's place in the sheet's pixels) a list item named by both
+/// ("Firefox: Monitor 2") and clicked in its middle, the one the arrows ringed
+/// (`selected`) holding the keyboard.
+pub fn overview_window_parts(windows: &[(String, String, PxRect)], selected: Option<usize>, i18n: &I18n) -> Vec<Part> {
+    windows
+        .iter()
+        .enumerate()
+        .map(|(i, (title, monitor, rect))| {
+            let name = if monitor.is_empty() {
+                title.trim().to_string()
+            } else {
+                i18n.tr_args(
+                    "acc-part",
+                    &[("label", title.trim().into()), ("value", monitor.as_str().into())],
+                )
+            };
+            Part {
+                id: kabuk_win::uia::part_id(WINDOW, u32::try_from(i).unwrap_or(u32::MAX)),
+                name,
+                role: Role::ListItem,
+                rect: *rect,
+                click: (rect.x + rect.w / 2, rect.y + rect.h / 2),
+                focused: selected == Some(i),
+                range: None,
+            }
+        })
+        .collect()
+}
+
+/// The kind of an overview window's part (its value: its place in the list).
+const WINDOW: &str = "overview-window";
+
 /// What a screen reader reads of a notice: its title, then its second line when it has
 /// one.
 pub fn notice_words(i18n: &I18n, title: &str, sub: &str) -> String {
@@ -539,6 +572,35 @@ mod tests {
         // Who a cell is follows its workspace, not its place.
         assert_eq!(parts[1].id, cell_parts(&cells[1..], None)[0].id);
         assert!(cell_parts(&cells, None).iter().all(|p| !p.focused));
+    }
+
+    /// DECISIONS D123: the overview's windows are list items named by their title and
+    /// their monitor, the ringed one holding the keyboard, apart from the cells.
+    #[test]
+    fn an_overview_window_is_said_by_its_title_and_monitor() {
+        let en = I18n::new(Lang::En);
+        let tr = I18n::new(Lang::Tr);
+        let r = |x: i32| PxRect {
+            x,
+            y: 10,
+            w: 100,
+            h: 60,
+        };
+        let two = en.tr_args("overview-monitor", &[("value", 2u32.into())]);
+        let windows = vec![
+            (" Firefox ".to_string(), two.clone(), r(0)),
+            ("Notes".to_string(), String::new(), r(200)),
+        ];
+        let parts = overview_window_parts(&windows, Some(0), &en);
+        assert_eq!(parts[0].name, "Firefox: Monitor 2");
+        assert_eq!(parts[1].name, "Notes", "one monitor: no name");
+        assert_eq!((parts[0].focused, parts[1].focused), (true, false));
+        assert_eq!(parts[1].click, (250, 40));
+        assert!(parts.iter().all(|p| p.role == Role::ListItem));
+        let cells = cell_parts(&[(1, r(0), "a".to_string())], None);
+        assert!(parts.iter().all(|p| p.id != cells[0].id), "apart from the cells");
+        let main = tr.tr_args("overview-monitor-main", &[("value", 1u32.into())]);
+        assert_eq!(main, "Monitör 1 (ana)");
     }
 
     #[test]

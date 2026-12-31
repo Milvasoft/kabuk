@@ -835,6 +835,9 @@ acc-unmute-app = Unmute { $value }
 acc-grid-hide = Hide { $value }
 # An overview cell without windows.
 acc-empty = empty
+# The overview's monitors, over their columns and on their own sheets.
+overview-monitor = Monitor { $value }
+overview-monitor-main = Monitor { $value } (main)
 # What a screen reader calls Kabuk's notices.
 acc-notice = Kabuk notice
 

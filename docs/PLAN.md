@@ -699,11 +699,12 @@ Kabuk's own surfaces move more, and a newcomer is shown around (asked for by the
 
 ## M27 · Requests from daily use (2026-12-30) `[~]`
 
-Smaller requests that came with M26 (asked for by the user on 2026-12-30): DECISIONS D117 to D121.
+Smaller requests that came with M26 (asked for by the user on 2026-12-30): DECISIONS D117 to D121; and the overview as a Task View (2026-12-31): D123.
 
 **Done criteria**
 - [x] D117: screenshots open in the editor and skip the clipboard when switched so; the capture bar's buttons still copy and edit. *Unit tests in `kabuk-capture` (`keep.rs`); `tools/settings-test.js` writes both switches.*
 - [x] D118: Kabuk looks for its updates a minute after its start and once a day, and asks in a card; later and skip are kept in `update.json`; the Store's copy does not look. *Unit tests of `kabuk_core::update` and the card's state; the card tried on a desktop.*
 - [x] D119: the Plugins page shows each plugin as a card with how it is used. *`tools/settings-test.js` (none installed, downloading, installed).*
 - [ ] D120: with `updates.install` on, the setup is downloaded, checked and run while nobody uses the computer, and Kabuk comes back. *Unit tests: only Kabuk's own release's setup with GitHub's SHA-256 is taken, a file that is not it is neither kept nor started, a held setup cannot be changed, the setup understands `/S --start`. Checked by hand: GitHub's `digest` for 1.0.29's `kabuk-setup.exe` matches the downloaded file. Not tried: a real update from one release to the next (it needs two releases with D120 in them).*
+- [x] D123: the overview shows every monitor's windows as Task View does, and a window dragged onto a monitor or a workspace goes there. *Unit tests in `kabuk-layout` (`overview.rs`: columns, rows, strip, drops, arrow keys, a lifted window), the view (`overview/view.rs`) and the screen reader names (`access.rs`). Tried on the user's three monitors: the windows of all three on Monitor 1, a window dragged onto Monitor 3's column went there and back, the others moved to their new places; a frame bug found that way (the shown cell's accent hidden under its monitors' lines) caught by a test first. `the_overview_moves_a_dragged_window_and_a_click_goes_to_a_workspace` and the screen reader test (`wm.rs`) rewritten, not run (no VM).*
 - [ ] D121: a new window shares the room with the maximised one on screen; a window that opens maximised takes no tile. *Unit tests in `kabuk-layout` (`desk_tests.rs`); the side by side case tried on a desktop. `a_new_window_shares_the_room_with_the_maximised_one` (`wm.rs`) written, not run. Not tried: a window aside coming to the front, or restored from maximised by hand.*

@@ -60,6 +60,11 @@ impl Thumbnail {
     pub fn place(&self, rect: PxRect) -> bool {
         place_handle(self.0, rect, u8::MAX)
     }
+
+    /// Moves it and draws it at `opacity`; false when DWM refuses.
+    pub fn place_faded(&self, rect: PxRect, opacity: u8) -> bool {
+        place_handle(self.0, rect, opacity)
+    }
 }
 
 /// One thumbnail's way: from `from` to `to`, its opacity going from the first value to

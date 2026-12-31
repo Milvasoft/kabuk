@@ -223,6 +223,13 @@ pub enum Command {
     Action(Action),
     /// The launcher chose an open window: show its workspace and focus it.
     Reveal(u64),
+    /// A window dragged in the overview onto a monitor or a workspace (DECISIONS D123):
+    /// it goes to workspace `number` of monitor `device`; the focus stays where it is.
+    MoveWindow {
+        hwnd: u64,
+        device: String,
+        number: u32,
+    },
     /// A click on a tab of a tabbed group's strip: show that member.
     SelectTab(u64),
     /// `kabuk msg layout <name>` on the focused monitor.
@@ -1028,6 +1035,11 @@ impl Wm {
             Command::ToggleFloatingLayout { device, every: false } => self.toggle_floating_layout(&device),
             Command::ToggleFloatingLayout { device, every: true } => self.set_every_workspace_layout(&device),
             Command::Reveal(hwnd) => self.reveal(hwnd),
+            Command::MoveWindow { hwnd, device, number } => {
+                let effects = self.desk.move_to_place(hwnd, &device, number);
+                tracing::info!(hwnd, device = %device, number, moved = !effects.is_empty(), "window moved from the overview");
+                self.apply(effects);
+            }
             Command::SelectTab(hwnd) => {
                 let effects = self.desk.select_tab(hwnd);
                 self.apply(effects);

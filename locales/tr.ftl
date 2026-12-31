@@ -831,6 +831,9 @@ acc-unmute-app = { $value } sesini aç
 acc-grid-hide = Gizle: { $value }
 # Penceresi olmayan bir genel bakış hücresi.
 acc-empty = boş
+# Genel bakışta monitörler: sütunlarının üstünde ve kendi sayfalarında.
+overview-monitor = Monitör { $value }
+overview-monitor-main = Monitör { $value } (ana)
 # Ekran okuyucunun Kabuk'un bildirimlerine verdiği ad.
 acc-notice = Kabuk bildirimi
 
