@@ -1038,7 +1038,12 @@ impl Wm {
             Command::MoveWindow { hwnd, device, number } => {
                 let effects = self.desk.move_to_place(hwnd, &device, number);
                 tracing::info!(hwnd, device = %device, number, moved = !effects.is_empty(), "window moved from the overview");
+                // Found by the user: a maximised window dropped on another monitor stayed
+                // where it was until they minimised it. It is restored, as Win+Shift+arrow
+                // does, and goes to its new place.
+                self.unmaximize_moved(hwnd, &effects);
                 self.apply(effects);
+                self.unmaximizing = None;
             }
             Command::SelectTab(hwnd) => {
                 let effects = self.desk.select_tab(hwnd);
